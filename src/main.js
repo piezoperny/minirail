@@ -1,4 +1,4 @@
-import { createInitialState, syncDeviceProfile, worldToScreen } from './state.js';
+import { MAPS, createInitialState, syncDeviceProfile, worldToScreen } from './state.js';
 import { generateWorld, updateTargetCameraZoom } from './mapGen.js';
 import { initStarterLine, stepSimulation } from './simulation.js';
 import { stepFX } from './fx.js';
@@ -9,23 +9,62 @@ import { setupUI } from './ui.js';
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
-function parseInitialSeed() {
+function resolveMapId(rawMapId) {
+  if (typeof rawMapId !== 'string') return 'milano';
+  const normalized = rawMapId.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(MAPS, normalized) ? normalized : 'milano';
+}
+
+function parseLaunchParams() {
+  let mapId = 'milano';
+  let hasExplicitMap = false;
+  let seed = Math.floor(Math.random() * 0xffffffff);
+  let hasExplicitSeed = false;
+
   try {
     const params = new URLSearchParams(window.location.search);
-    const raw = params.get('seed');
-    if (raw !== null && raw.trim() !== '') {
-      const parsed = Number(raw.trim());
+    const rawMap = params.get('map');
+    if (rawMap !== null && rawMap.trim() !== '') {
+      hasExplicitMap = true;
+      mapId = resolveMapId(rawMap);
+    }
+    const rawSeed = params.get('seed');
+    if (rawSeed !== null && rawSeed.trim() !== '') {
+      const parsed = Number(rawSeed.trim());
       if (Number.isInteger(parsed)) {
-        return parsed >>> 0;
+        seed = parsed >>> 0;
+        hasExplicitSeed = true;
       }
     }
   } catch {
     // ignore URL parsing errors
   }
-  return Math.floor(Math.random() * 0xffffffff);
+
+  return {
+    mapId,
+    seed,
+    startInMenu: !hasExplicitMap && !hasExplicitSeed,
+  };
 }
 
-let state = createInitialState(parseInitialSeed());
+function syncUrlMapParam(mapId) {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('map')) {
+      url.searchParams.set('map', mapId);
+      window.history.replaceState(null, '', url.toString());
+    }
+  } catch {
+    // ignore history API errors
+  }
+}
+
+const launch = parseLaunchParams();
+let state = createInitialState(launch.seed, launch.mapId);
+if (launch.startInMenu) {
+  state.phase = 'menu';
+}
+
 try {
   const savedTheme = localStorage.getItem('minirail-theme');
   if (savedTheme === 'night' || savedTheme === 'day') {
@@ -56,24 +95,66 @@ function resizeCanvas() {
 resizeCanvas();
 generateWorld(state);
 initStarterLine(state);
+state.camera.x = state.camera.targetX;
+state.camera.y = state.camera.targetY;
+state.camera.zoom = state.camera.targetZoom;
 
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('orientationchange', () => {
   setTimeout(resizeCanvas, 80);
 });
 
+const FIXED_DT = 1 / 60;
+let accumulator = 0;
+let lastTime = performance.now();
+
+function resetWorldSession(newSeed, mapId = state.mapId) {
+  const resolvedMapId = resolveMapId(mapId);
+  const resolvedSeed = Number.isInteger(newSeed)
+    ? newSeed >>> 0
+    : Math.floor(Math.random() * 0xffffffff);
+  const prevMuted = state.muted;
+  const prevTheme = state.theme;
+  const fresh = createInitialState(resolvedSeed, resolvedMapId);
+  Object.assign(state, fresh);
+  state.muted = prevMuted;
+  state.theme = prevTheme;
+  state.phase = 'playing';
+  accumulator = 0;
+  document.documentElement.dataset.theme = state.theme;
+  resizeCanvas();
+  generateWorld(state);
+  initStarterLine(state);
+  state.camera.x = state.camera.targetX;
+  state.camera.y = state.camera.targetY;
+  state.camera.zoom = state.camera.targetZoom;
+  syncUrlMapParam(resolvedMapId);
+  ui.syncUI();
+}
+
 const ui = setupUI(state, {
+  onSelectMap(mapId, newSeed) {
+    resetWorldSession(newSeed, mapId);
+  },
+  onResumeFromMenu() {
+    state.phase = 'playing';
+    state.speed = Math.max(1, state.savedSpeedBeforeModal || 1);
+    state.interaction.mode = 'idle';
+    state.interaction.drag = null;
+    accumulator = 0;
+    ui.syncUI();
+  },
+  onNewMap(newSeed, mapId) {
+    resetWorldSession(newSeed, mapId || state.mapId);
+  },
   onRestart(newSeed) {
-    const prevMuted = state.muted;
-    const prevTheme = state.theme;
-    const fresh = createInitialState(newSeed);
-    Object.assign(state, fresh);
-    state.muted = prevMuted;
-    state.theme = prevTheme;
-    document.documentElement.dataset.theme = state.theme;
-    resizeCanvas();
-    generateWorld(state);
-    initStarterLine(state);
+    resetWorldSession(newSeed, state.mapId);
+  },
+  onToggleTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    renderGame(ctx, state);
+  },
+  onResetView() {
     ui.syncUI();
   },
 });
@@ -86,8 +167,6 @@ setupInput(canvas, state, {
     ui.hooks.onLineStep();
   },
 });
-
-const FIXED_DT = 1 / 60;
 
 function stepCamera(dt) {
   const cam = state.camera;
@@ -118,14 +197,14 @@ window.__MINIRAIL__ = {
   worldToScreen: (wx, wy) => worldToScreen(state, wx, wy),
   stepFixed: (steps = 1) => {
     for (let i = 0; i < steps; i++) {
-      stepSimulation(state, FIXED_DT, ui.hooks);
+      if (state.phase === 'playing') {
+        stepSimulation(state, FIXED_DT, ui.hooks);
+      }
       stepFX(state, FIXED_DT);
       stepCamera(FIXED_DT);
     }
   },
 };
-let accumulator = 0;
-let lastTime = performance.now();
 
 function frame(now) {
   const rawDt = Math.min(0.1, (now - lastTime) / 1000);
@@ -133,7 +212,9 @@ function frame(now) {
   accumulator += rawDt;
 
   while (accumulator >= FIXED_DT) {
-    stepSimulation(state, FIXED_DT, ui.hooks);
+    if (state.phase === 'playing') {
+      stepSimulation(state, FIXED_DT, ui.hooks);
+    }
     stepFX(state, FIXED_DT);
     accumulator -= FIXED_DT;
   }

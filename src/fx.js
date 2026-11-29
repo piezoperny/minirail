@@ -109,6 +109,35 @@ export function spawnWarningPulse(state, x, y, maxR = 38, color = '#D94E34') {
   return pulse;
 }
 
+export function spawnEventWavePulse(state, x, y, color = '#0284C7', maxR = 46) {
+  const fx = state?.fx;
+  if (!fx) return null;
+
+  const startR = 16;
+  const resolvedMaxR = Number.isFinite(maxR) ? Math.max(startR + 4, maxR) : 46;
+  const pulse = {
+    x,
+    y,
+    startR,
+    maxR: resolvedMaxR,
+    r: startR,
+    color: color ?? '#0284C7',
+    age: 0,
+    life: 1.05,
+    maxLife: 1.05,
+    kind: 'event',
+  };
+
+  if (!Array.isArray(fx.pulses)) {
+    fx.pulses = [];
+  }
+  fx.pulses.push(pulse);
+  if (fx.pulses.length > 64) {
+    fx.pulses.splice(0, fx.pulses.length - 64);
+  }
+  return pulse;
+}
+
 export function stepFX(state, dt) {
   const fx = state?.fx;
   if (!fx || !Number.isFinite(dt) || dt <= 0) return;

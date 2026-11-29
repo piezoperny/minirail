@@ -16,9 +16,23 @@ export const CONFIG = {
     '#16A34A', // Forest
     '#9333EA', // Plum
     '#0891B2', // Teal
+    '#9F1239', // Burgundy
   ],
-  LINE_NAMES: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal'],
-  MAX_LINES: 6,
+  LINE_NAMES: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal', 'Express'],
+  MAX_LINES: 7,
+
+  AIRPORT_CAPACITY: 12,
+  AIRPORT_FLIGHT_INTERVAL: 24.0,
+  AIRPORT_GOODS_SCORE: 3,
+
+  VENUE_CAPACITY: 10,
+  VENUE_EVENT_INTERVAL: 36.0,
+  VENUE_META: {
+    duomo: { label: 'Monument', eventTitle: 'Rush Hour', colorDay: '#D97706', colorNight: '#FBBF24' },
+    stadium: { label: 'Stadium', eventTitle: 'Match Day', colorDay: '#15803D', colorNight: '#4ADE80' },
+    expo: { label: 'Trade Fair', eventTitle: 'Trade Fair', colorDay: '#7C3AED', colorNight: '#C084FC' },
+    campus: { label: 'University', eventTitle: 'Lectures Out', colorDay: '#0284C7', colorNight: '#38BDF8' },
+  },
 
   LINE_SPACING: 8,
   FILLET_RADIUS: 32,
@@ -119,11 +133,42 @@ export const CONFIG = {
   },
 };
 
+export const MAPS = {
+  milano: {
+    id: 'milano',
+    name: 'Milano',
+    subtitle: 'Metro · Passante · 3 Airports',
+    maxLines: 7,
+    unlockedLines: 3,
+    spawnInterval: 32.0,
+    lineCodes: ['M1', 'M2', 'M3', 'M4', 'M5', 'S', 'MXP'],
+    lineNames: ['M1 Red', 'M2 Green', 'M3 Yellow', 'M4 Blue', 'M5 Lilac', 'S Passante', 'MXP Express'],
+    lineColorsDay: ['#E2231A', '#00843D', '#F2A900', '#0033A0', '#A77BCA', '#0097A7', '#9F1239'],
+    lineColorsNight: ['#FF4B42', '#22C55E', '#FACC15', '#3B82F6', '#C084FC', '#22D3EE', '#FB7185'],
+    starterInventory: { express: 1, freight: 1, car: 1, bridge: 3, doubleTrack: 1, tunnel: 2, interchange: 0 },
+  },
+  random: {
+    id: 'random',
+    name: 'Random Valley',
+    subtitle: 'Procedural Rivers & Mountains',
+    maxLines: 6,
+    unlockedLines: 3,
+    spawnInterval: 34.0,
+    lineCodes: ['', '', '', '', '', ''],
+    lineNames: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal'],
+    lineColorsDay: ['#D94E34', '#2563EB', '#EAB308', '#16A34A', '#9333EA', '#0891B2'],
+    lineColorsNight: ['#FF5A3D', '#3B82F6', '#FACC15', '#22C55E', '#A855F7', '#06B6D4'],
+    starterInventory: { express: 1, freight: 1, car: 1, bridge: 2, doubleTrack: 1, tunnel: 2, interchange: 0 },
+  },
+};
+
 export const THEMES = {
   day: {
     bg: '#F4F1EA',
     river: '#99BFCF',
     riverHalo: '#DFEAF0',
+    canal: 'rgba(130, 174, 194, 0.55)',
+    airportAccent: '#0284C7',
     hillFill: 'rgba(175, 163, 140, 0.14)',
     hillStroke: 'rgba(140, 128, 108, 0.28)',
     mountainOuter: 'rgba(120, 113, 108, 0.22)',
@@ -144,6 +189,8 @@ export const THEMES = {
     bg: '#161A22',
     river: '#0D1117',
     riverHalo: '#1D2430',
+    canal: 'rgba(30, 48, 68, 0.72)',
+    airportAccent: '#38BDF8',
     hillFill: 'rgba(255, 255, 255, 0.035)',
     hillStroke: 'rgba(255, 255, 255, 0.10)',
     mountainOuter: 'rgba(148, 163, 184, 0.08)',
@@ -162,14 +209,84 @@ export const THEMES = {
   },
 };
 
+export function getMapConfig(state) {
+  return MAPS[state?.mapId] || MAPS.milano;
+}
+
+export function getMaxLines(state) {
+  return getMapConfig(state).maxLines;
+}
+
 export function getThemePalette(state) {
   return THEMES[state?.theme === 'night' ? 'night' : 'day'];
 }
 
 export function getLineColor(state, lineId) {
-  const pal = getThemePalette(state);
-  const idx = Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) % pal.lineColors.length : 0;
-  return pal.lineColors[idx];
+  const mapCfg = getMapConfig(state);
+  const colors = state?.theme === 'night' ? mapCfg.lineColorsNight : mapCfg.lineColorsDay;
+  const idx = Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) % colors.length : 0;
+  return colors[idx];
+}
+
+export function getLineCode(state, lineId) {
+  const mapCfg = getMapConfig(state);
+  const codes = mapCfg.lineCodes || [];
+  if (codes.length === 0) return '';
+  const idx = Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) % codes.length : 0;
+  return codes[idx] || '';
+}
+
+export function getLineName(state, lineId) {
+  const mapCfg = getMapConfig(state);
+  const names = mapCfg.lineNames || [];
+  if (names.length === 0) return `Line ${Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) + 1 : 1}`;
+  const idx = Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) % names.length : 0;
+  return names[idx] || `Line ${idx + 1}`;
+}
+
+const HIGH_SCORES_STORAGE_KEY = 'minirail-best-scores';
+
+export function loadHighScores() {
+  const scores = { milano: 0, random: 0 };
+  try {
+    if (typeof localStorage === 'undefined' || !localStorage) {
+      return scores;
+    }
+    const raw = localStorage.getItem(HIGH_SCORES_STORAGE_KEY);
+    if (!raw) return scores;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      if (Number.isFinite(parsed.milano) && parsed.milano > 0) {
+        scores.milano = Math.floor(parsed.milano);
+      }
+      if (Number.isFinite(parsed.random) && parsed.random > 0) {
+        scores.random = Math.floor(parsed.random);
+      }
+    }
+  } catch {
+    // ignore storage / JSON parsing errors
+  }
+  return scores;
+}
+
+export function saveHighScore(mapId, score) {
+  const resolvedMapId = Object.prototype.hasOwnProperty.call(MAPS, mapId) ? mapId : null;
+  const scores = loadHighScores();
+  if (!resolvedMapId) {
+    return scores;
+  }
+  const numericScore = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+  if (numericScore > scores[resolvedMapId]) {
+    scores[resolvedMapId] = numericScore;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        localStorage.setItem(HIGH_SCORES_STORAGE_KEY, JSON.stringify(scores));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return scores;
 }
 
 export function mulberry32(seed) {
@@ -191,11 +308,16 @@ export function orderedPair(aId, bId) {
   return aId < bId ? [aId, bId] : [bId, aId];
 }
 
-export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)) {
-  const lines = CONFIG.LINE_COLORS.map((color, idx) => ({
+export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff), mapId = 'milano') {
+  const resolvedMapId = Object.prototype.hasOwnProperty.call(MAPS, mapId) ? mapId : 'milano';
+  const mapCfg = getMapConfig({ mapId: resolvedMapId });
+  const highScores = loadHighScores();
+
+  const lines = Array.from({ length: mapCfg.maxLines }, (_, idx) => ({
     id: idx,
-    name: CONFIG.LINE_NAMES[idx],
-    color,
+    code: mapCfg.lineCodes[idx] || '',
+    name: mapCfg.lineNames[idx] || `Line ${idx + 1}`,
+    color: mapCfg.lineColorsDay[idx],
     stations: [],
     isLoop: false,
     removingEdges: new Set(),
@@ -205,6 +327,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
   return {
     seed,
     rng: mulberry32(seed),
+    mapId: resolvedMapId,
     theme: 'day',
 
     // Timing & Speed
@@ -214,7 +337,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     week: 1,
     speed: 1, // 0, 1, 2
     savedSpeedBeforeModal: 1,
-    phase: 'playing', // 'playing' | 'draft' | 'gameover'
+    phase: 'playing', // 'menu' | 'playing' | 'draft' | 'gameover'
     endlessMode: false,
     gameOverReason: '',
     muted: false,
@@ -225,6 +348,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     deliveriesCargo: 0,
     deliveriesGoods: 0,
     citiesGrown: 0,
+    bestScore: highScores[resolvedMapId] || 0,
 
     // Camera & Viewport
     viewport: { width: 1280, height: 780, dpr: 1 },
@@ -240,10 +364,11 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     },
 
     // Terrain
-    mapArchetype: 'confluence', // 'confluence' | 'mountainPass' | 'lakeBay' | 'gorge'
+    mapArchetype: resolvedMapId === 'milano' ? 'milano' : 'confluence', // 'milano' | 'confluence' | 'mountainPass' | 'lakeBay' | 'gorge'
     river: { points: [], halfWidth: 26 },
     rivers: [], // Array<{ points, halfWidth }>
     lakes: [], // Array<{ id, x, y, rx, ry, points, haloPoints }>
+    canals: [], // Array<{ name, points, width }>
     mountains: [], // Array<{ id, x, y, rx, ry, angle, outerPoly, innerPoly, peakPoly, ridgeLine }>
     hills: [], // Array<{ id, x, y, rx, ry, angle, ringsPoly }>
 
@@ -253,28 +378,20 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     pendingSpawns: [], // pre-generated future station schedule
     nextSpawnIndex: 0,
     spawnElapsed: 0,
-    nextSpawnInterval: CONFIG.INITIAL_SPAWN_INTERVAL,
+    nextSpawnInterval: mapCfg.spawnInterval,
     nextTokenId: 1,
 
     corridors: new Map(), // edgeKey -> corridor object
     lines,
     activeLineId: 0,
-    unlockedLines: 3,
+    unlockedLines: mapCfg.unlockedLines,
 
     // Fleet
     trains: [],
     nextTrainId: 1,
 
     // Inventory Dock
-    inventory: {
-      express: 1,
-      freight: 1,
-      car: 1,
-      bridge: 2,
-      doubleTrack: 1,
-      tunnel: 2,
-      interchange: 0,
-    },
+    inventory: { ...mapCfg.starterInventory },
 
     // Onboarding
     onboarding: {

@@ -1,8 +1,10 @@
 import {
   CONFIG,
+  THEMES,
   edgeKey,
   getEffectiveScale,
   getLineColor,
+  getMaxLines,
   getThemePalette,
   sampleTrainCarriagePose,
 } from './state.js';
@@ -237,6 +239,52 @@ function drawRivers(ctx, rivers, strokeStyle, haloPad = 0) {
   ctx.restore();
 }
 
+export function drawCanals(ctx, canals, pal) {
+  if (!Array.isArray(canals) || canals.length === 0) return;
+  const canalColor = pal?.canal || 'rgba(130, 174, 194, 0.55)';
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = canalColor;
+  ctx.fillStyle = canalColor;
+
+  for (const canal of canals) {
+    if (!canal) continue;
+    if (Number.isFinite(canal.x) && Number.isFinite(canal.y) && Number.isFinite(canal.r)) {
+      ctx.beginPath();
+      ctx.arc(canal.x, canal.y, canal.r, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+
+    const pts = canal.points;
+    if (!Array.isArray(pts) || pts.length === 0) continue;
+
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, (canal.width || 8) * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const isClosedLoop =
+      Boolean(canal.isLoop || canal.closed) ||
+      (pts.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) < 1);
+
+    if (isClosedLoop) {
+      fillPolygon(ctx, pts);
+      ctx.lineWidth = Math.max(1.5, (canal.width || 6) * 0.35);
+      strokePolygon(ctx, pts);
+    } else {
+      ctx.lineWidth = canal.width || 6;
+      strokePolyline(ctx, pts);
+    }
+  }
+  ctx.restore();
+}
+
 function getCorridorCumLengths(corridor) {
   if (Array.isArray(corridor.cumLengths) && corridor.cumLengths.length === corridor.points.length) {
     return corridor.cumLengths;
@@ -354,7 +402,9 @@ function drawCorridors(ctx, state, pal) {
   }
 
   // Pass 2: Smooth active transit lines (along spine when unshared, parallel offset when shared)
+  const maxLines = getMaxLines(state);
   for (const line of state.lines) {
+    if (!line || (Number.isFinite(line.id) && line.id >= maxLines)) continue;
     if (!line.stations || line.stations.length < 2) continue;
 
     const lineColor = getLineColor(state, line.id);
@@ -484,8 +534,10 @@ function drawCorridors(ctx, state, pal) {
 function drawTBars(ctx, state, pal) {
   const spotlightId = state.interaction.spotlightLineId;
   const hasSpotlight = spotlightId !== null && spotlightId !== undefined;
+  const maxLines = getMaxLines(state);
 
   for (const line of state.lines) {
+    if (!line || (Number.isFinite(line.id) && line.id >= maxLines)) continue;
     if (!line.stations || line.stations.length < 2 || line.isLoop) continue;
     const lineColor = getLineColor(state, line.id);
     const isDimmed = hasSpotlight && spotlightId !== line.id;
@@ -600,8 +652,169 @@ function drawMeeple(ctx, fill, stroke, lineWidth = 1.6) {
   ctx.stroke();
 }
 
-function drawTokenIcon(ctx, tok, x, y, scale = 1, pal = null) {
+function drawAirplaneSilhouette(ctx) {
+  ctx.beginPath();
+  ctx.moveTo(0, -8.0);
+  ctx.lineTo(1.35, -3.2);
+  ctx.lineTo(7.8, 1.2);
+  ctx.lineTo(7.8, 2.7);
+  ctx.lineTo(1.3, 0.5);
+  ctx.lineTo(1.1, 4.6);
+  ctx.lineTo(3.8, 6.6);
+  ctx.lineTo(3.8, 7.8);
+  ctx.lineTo(0, 6.5);
+  ctx.lineTo(-3.8, 7.8);
+  ctx.lineTo(-3.8, 6.6);
+  ctx.lineTo(-1.1, 4.6);
+  ctx.lineTo(-1.3, 0.5);
+  ctx.lineTo(-7.8, 2.7);
+  ctx.lineTo(-7.8, 1.2);
+  ctx.lineTo(-1.35, -3.2);
+  ctx.closePath();
+}
+
+function getVenueColor(venueKind, isNight) {
+  const meta = CONFIG.VENUE_META?.[venueKind];
+  if (!meta) return isNight ? '#FBBF24' : '#D97706';
+  return isNight ? meta.colorNight : meta.colorDay;
+}
+
+function inferVenueKindFromColor(color) {
+  if (!color || !CONFIG.VENUE_META) return null;
+  const target = String(color).toLowerCase();
+  for (const [kind, meta] of Object.entries(CONFIG.VENUE_META)) {
+    if (meta.colorDay?.toLowerCase() === target || meta.colorNight?.toLowerCase() === target) {
+      return kind;
+    }
+  }
+  return null;
+}
+
+function drawVenueGlyph(ctx, venueKind, color, outlineColor, scale = 1, withOutline = false) {
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const outlineWidth = 2.4 / Math.max(0.5, scale);
+
+  const paintPath = () => {
+    if (withOutline && outlineColor) {
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = outlineWidth;
+      ctx.stroke();
+    }
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+
+  if (venueKind === 'duomo') {
+    // Minimalist 3-spire Gothic cathedral glyph (tall center spire + 2 side spires on flat base)
+    ctx.beginPath();
+    ctx.moveTo(-7.6, 6.2);
+    ctx.lineTo(-7.6, 0.4);
+    ctx.lineTo(-5.0, -4.8);
+    ctx.lineTo(-2.7, 0.0);
+    ctx.lineTo(0, -8.8);
+    ctx.lineTo(2.7, 0.0);
+    ctx.lineTo(5.0, -4.8);
+    ctx.lineTo(7.6, 0.4);
+    ctx.lineTo(7.6, 6.2);
+    ctx.closePath();
+    paintPath();
+
+    if (!withOutline && outlineColor) {
+      ctx.fillStyle = outlineColor;
+      ctx.beginPath();
+      ctx.arc(0, 2.8, 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (venueKind === 'stadium') {
+    // Minimalist San Siro stadium bowl + twin curved stands glyph
+    ctx.beginPath();
+    ctx.moveTo(-8.2, 0.8);
+    ctx.lineTo(8.2, 0.8);
+    ctx.quadraticCurveTo(6.8, 6.4, 0, 6.4);
+    ctx.quadraticCurveTo(-6.8, 6.4, -8.2, 0.8);
+    ctx.closePath();
+    paintPath();
+
+    ctx.beginPath();
+    ctx.moveTo(-8.5, -0.7);
+    ctx.quadraticCurveTo(-5.2, -6.2, -0.8, -5.4);
+    ctx.lineTo(-1.5, -2.0);
+    ctx.quadraticCurveTo(-4.6, -2.5, -6.8, -0.7);
+    ctx.closePath();
+    paintPath();
+
+    ctx.beginPath();
+    ctx.moveTo(8.5, -0.7);
+    ctx.quadraticCurveTo(5.2, -6.2, 0.8, -5.4);
+    ctx.lineTo(1.5, -2.0);
+    ctx.quadraticCurveTo(4.6, -2.5, 6.8, -0.7);
+    ctx.closePath();
+    paintPath();
+  } else if (venueKind === 'expo') {
+    // Minimalist crisp 4-point Expo star glyph
+    ctx.beginPath();
+    ctx.moveTo(0, -8.6);
+    ctx.lineTo(2.5, -2.5);
+    ctx.lineTo(8.6, 0);
+    ctx.lineTo(2.5, 2.5);
+    ctx.lineTo(0, 8.6);
+    ctx.lineTo(-2.5, 2.5);
+    ctx.lineTo(-8.6, 0);
+    ctx.lineTo(-2.5, -2.5);
+    ctx.closePath();
+    paintPath();
+  } else if (venueKind === 'campus') {
+    // Minimalist crisp academic mortarboard glyph
+    ctx.beginPath();
+    ctx.moveTo(0, -6.8);
+    ctx.lineTo(8.6, -2.2);
+    ctx.lineTo(0, 2.2);
+    ctx.lineTo(-8.6, -2.2);
+    ctx.closePath();
+    paintPath();
+
+    ctx.beginPath();
+    ctx.moveTo(-4.6, 0.7);
+    ctx.lineTo(-4.6, 4.2);
+    ctx.quadraticCurveTo(0, 6.6, 4.6, 4.2);
+    ctx.lineTo(4.6, 0.7);
+    ctx.lineTo(0, 3.0);
+    ctx.closePath();
+    paintPath();
+
+    if (withOutline && outlineColor) {
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = 1.6 + outlineWidth * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(6.8, -1.6);
+      ctx.lineTo(6.8, 3.6);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(6.8, -1.6);
+    ctx.lineTo(6.8, 3.4);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(6.8, 4.0, 1.3, 0, Math.PI * 2);
+    paintPath();
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    paintPath();
+  }
+
+  ctx.restore();
+}
+
+export function drawTokenIcon(ctx, tok, x, y, scale = 1, pal = null) {
   const theme = pal || getThemePalette(null);
+  const isNight = theme === THEMES.night || theme.bg === THEMES.night.bg;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -647,6 +860,30 @@ function drawTokenIcon(ctx, tok, x, y, scale = 1, pal = null) {
     ctx.beginPath();
     ctx.arc(3.2, 0, 2.7, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'airport') {
+    // Plump circular badge in pal.airportAccent with crisp white miniature Airplane silhouette (45 deg NE)
+    const badgeR = 7.2;
+    ctx.fillStyle = theme.airportAccent || (isNight ? '#38BDF8' : '#0284C7');
+    ctx.strokeStyle = theme.stationFill;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(Math.PI / 4);
+    ctx.scale(0.56, 0.56);
+    ctx.fillStyle = '#FFFFFF';
+    drawAirplaneSilhouette(ctx);
+    ctx.fill();
+    ctx.restore();
+  } else if (kind === 'venue') {
+    // Plump rounded silhouette matching tok.targetVenueKind in VENUE_META color with pal.stationFill outline
+    const venueKind =
+      tok?.targetVenueKind || tok?.venueKind || inferVenueKindFromColor(tok?.crestColor) || 'duomo';
+    const venueColor = getVenueColor(venueKind, isNight);
+    drawVenueGlyph(ctx, venueKind, venueColor, theme.stationFill, 0.78, true);
   } else if (kind === 'commuter') {
     // Plump rounded Meeple in pal.ink with crisp contrast outline
     drawMeeple(ctx, theme.ink, theme.stationFill, 1.5);
@@ -765,6 +1002,14 @@ function drawRimProgress(ctx, st, r, pal, isNight) {
   }
 }
 
+function getStationTitle(st) {
+  if (!st?.name) return '';
+  if (st.kind === 'airport' && st.airportCode) {
+    return `${st.name} (${st.airportCode})`;
+  }
+  return st.name;
+}
+
 function getStationSubtitle(st) {
   if (st.kind === 'settlement') {
     const tier = st.tier || (st.subtype === 'city' ? 3 : st.subtype === 'town' ? 2 : 1);
@@ -781,11 +1026,19 @@ function getStationSubtitle(st) {
   if (st.kind === 'factory') {
     return 'Factory';
   }
+  if (st.kind === 'airport') {
+    const cargoBonus = CONFIG.AIRPORT_GOODS_SCORE ?? 3;
+    return `Airport · +${cargoBonus} Air Cargo`;
+  }
+  if (st.kind === 'venue') {
+    const venueKind = st.venueKind || st.subtype;
+    return CONFIG.VENUE_META?.[venueKind]?.label || 'Landmark';
+  }
   return '';
 }
 
 function drawHoverLabel(ctx, st, r, pal, isNight) {
-  const title = st.name || '';
+  const title = getStationTitle(st);
   if (!title) return;
   let sub = getStationSubtitle(st);
   if (st.needsFreightCue) {
@@ -824,7 +1077,7 @@ function drawHoverLabel(ctx, st, r, pal, isNight) {
   ctx.restore();
 }
 
-function drawStations(ctx, state, pal) {
+export function drawStations(ctx, state, pal) {
   const hoveredId = state.interaction.hoveredStationId;
   const isNight = state.theme === 'night';
   const showAllLabels = state.camera.zoom >= 1.45;
@@ -961,6 +1214,44 @@ function drawStations(ctx, state, pal) {
       // Warm industrial terracotta accent bar
       ctx.fillStyle = '#EA580C';
       ctx.fillRect(st.x - s * 0.62, st.y + s * 0.28, s * 1.24, s * 0.22);
+    } else if (st.kind === 'airport') {
+      // Airport: Bold bordered node (r * 1.12) with inner aviation accent ring & 45 deg NE Airplane
+      const nodeR = r * 1.12;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, nodeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, Math.max(4, nodeR - 4.2), 0, Math.PI * 2);
+      ctx.strokeStyle = pal.airportAccent || (isNight ? '#38BDF8' : '#0284C7');
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.rotate(Math.PI / 4);
+      const planeScale = nodeR / 18;
+      ctx.scale(planeScale, planeScale);
+      ctx.fillStyle = pal.ink;
+      drawAirplaneSilhouette(ctx);
+      ctx.fill();
+      ctx.restore();
+    } else if (st.kind === 'venue') {
+      // Venue: Bold bordered geometric node (r * 1.08) enclosing crisp Mini Metro landmark glyph
+      const nodeR = r * 1.08;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, nodeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const venueKind = st.venueKind || st.subtype || 'duomo';
+      const venueColor = getVenueColor(venueKind, isNight);
+      const glyphScale = nodeR / 17.28;
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      drawVenueGlyph(ctx, venueKind, venueColor, pal.stationFill, glyphScale, false);
+      ctx.restore();
     } else {
       drawShape(ctx, st.shape, st.x, st.y, r, pal.stationFill, pal.ink, 3.2);
     }
@@ -1233,23 +1524,45 @@ function drawTrains(ctx, state, pal) {
   }
 }
 
-function drawFX(ctx, state, pal) {
+export function drawFX(ctx, state, pal) {
   const fx = state.fx;
   if (!fx) return;
 
-  // Overcrowding warning pulse rings
+  // Overcrowding warning & airport/venue event pulse rings
   if (fx.pulses && fx.pulses.length > 0) {
     ctx.save();
     for (const pl of fx.pulses) {
-      const t = Math.min(1, pl.age / (pl.life || 0.9));
-      const alpha = Math.max(0, (1 - t) * 0.78);
-      if (alpha <= 0.01) continue;
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = pl.color || pal.danger;
-      ctx.lineWidth = 3.2 * (1 - t * 0.45);
-      ctx.beginPath();
-      ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
-      ctx.stroke();
+      const life = pl.maxLife || pl.life || 0.9;
+      const t = Math.min(1, pl.age / life);
+      if (pl.kind === 'event') {
+        const alpha = Math.max(0, (1 - t) * 0.85);
+        if (alpha <= 0.01) continue;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = pl.color || pal.airportAccent || '#0284C7';
+        ctx.lineWidth = 2.8 * (1 - t * 0.35);
+        ctx.beginPath();
+        ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const startR = pl.startR ?? 16;
+        const echoR = startR + (pl.r - startR) * 0.56;
+        if (echoR > startR + 1.5) {
+          ctx.globalAlpha = alpha * 0.42;
+          ctx.lineWidth = 1.6 * (1 - t * 0.3);
+          ctx.beginPath();
+          ctx.arc(pl.x, pl.y, echoR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else {
+        const alpha = Math.max(0, (1 - t) * 0.78);
+        if (alpha <= 0.01) continue;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = pl.color || pal.danger;
+        ctx.lineWidth = 3.2 * (1 - t * 0.45);
+        ctx.beginPath();
+        ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -1518,6 +1831,7 @@ export function renderGame(ctx, state) {
   drawRivers(ctx, rivers, pal.riverHalo, 12);
   drawLakes(ctx, state.lakes, pal.river, false);
   drawRivers(ctx, rivers, pal.river, 0);
+  drawCanals(ctx, state.canals, pal);
 
   drawOnboardingGuide(ctx, state, pal);
   drawCorridors(ctx, state, pal);

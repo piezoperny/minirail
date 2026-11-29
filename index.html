@@ -71,6 +71,14 @@
       </div>
 
       <div class="hud-controls">
+        <button id="btn-maps" class="map-switch-btn" type="button" title="Switch Map / City Picker" aria-label="Switch Map">
+          <svg class="map-switch-icon" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path d="M2.5 5.2L7.2 3.2L12.8 5.2L17.5 3.2V14.8L12.8 16.8L7.2 14.8L2.5 16.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <line x1="7.2" y1="3.4" x2="7.2" y2="14.6" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="12.8" y1="5.4" x2="12.8" y2="16.6" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span id="btn-maps-label" class="map-switch-label">Milano</span>
+        </button>
         <div class="speed-group" role="group" aria-label="Simulation speed">
           <button id="btn-speed-0" class="speed-btn" data-speed="0" title="Pause (Space)">❚❚</button>
           <button id="btn-speed-1" class="speed-btn active" data-speed="1" title="Normal Speed (1)">1×</button>
@@ -219,10 +227,15 @@
             <span class="summary-label">Towns Grown</span>
           </div>
         </div>
+        <div class="gameover-best-row">
+          <span>Best (<span id="final-map-name">Milano</span>):</span>
+          <strong id="final-best">0</strong>
+        </div>
         <div class="modal-actions">
           <button id="btn-continue-endless" class="endless-btn">Continue in Endless</button>
           <button id="btn-retry-seed" class="secondary-btn">Retry Same Map</button>
           <button id="btn-new-map" class="primary-btn">New Map</button>
+          <button id="btn-switch-map" class="secondary-btn switch-map-btn" type="button">Switch Map / City Picker</button>
         </div>
       </div>
     </div>
@@ -235,14 +248,148 @@
         <ul class="help-list">
           <li><strong>One-Stroke &amp; Pull-Out Lines:</strong> Drag across stations in one continuous stroke to connect them. Pull a line&rsquo;s T-bar end backward to shorten it, or pull an interior station outward to bypass or reroute it. Right-click or long-press a line pill (or tap <strong>&times;</strong>) to clear a route.</li>
           <li><strong>Passenger vs. Freight:</strong> <strong>Passenger</strong> bullet trains carry Commuters (Towns &harr; Cities) and color-coded Intercity Tickets. <strong>Freight</strong> dark-framed hoppers haul Raw Materials (Forest/Mine &rarr; Factory) and Goods (Factory &rarr; Hamlet/Town) to grow Cities.</li>
+          <li><strong>Airports &amp; Landmarks:</strong> Connect <strong>Airports</strong> (<code>LIN</code>, <code>MXP</code>, <code>BGY</code>) for airplane travelers, periodic arriving flight waves, and <strong>+3 Air Cargo</strong> freight exports. Iconic <strong>Landmarks</strong> (Duomo, San Siro, Fiera, Politecnico) draw matching riders and trigger periodic event waves.</li>
           <li><strong>Rivers, Mountains &amp; Hills:</strong> Bridges auto-span rivers/lakes and <strong>Tunnels</strong> auto-bore through <strong>Mountains</strong> (reclaimed when tracks are removed). Drag or tap-to-place <strong>Tunnel</strong>, <strong>Double-Track</strong>, <strong>+Carriage</strong>, or <strong>Interchange</strong>. Long-press a train or track on touch devices to reclaim/remove.</li>
           <li><strong>Camera &amp; Shortcuts:</strong> Scroll or two-finger pinch to zoom (<code>0.45&times;&ndash;2.5&times;</code>). Drag empty paper or two-finger drag to pan. Press <strong>F</strong>/<strong>0</strong> to fit map, <strong>N</strong> for Night Mode, <strong>M</strong> to mute, <strong>Space</strong> to pause.</li>
         </ul>
         <div class="help-seed-row">
           <span>Map Seed: <strong id="help-seed">-</strong></span>
-          <button id="btn-help-new-map" class="secondary-btn small-btn" type="button">New Map &#8635;</button>
+          <div class="help-seed-actions">
+            <button id="btn-help-switch-map" class="secondary-btn small-btn" type="button">Switch Map</button>
+            <button id="btn-help-new-map" class="secondary-btn small-btn" type="button">New Map &#8635;</button>
+          </div>
         </div>
         <button id="btn-help-close" class="primary-btn">Back to Map</button>
+      </div>
+    </div>
+
+    <!-- Launch City Picker / Map Selector Modal -->
+    <div id="map-selector-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="map-selector-title">
+      <div class="map-selector-shell">
+        <div class="map-selector-header">
+          <div class="map-selector-brand">
+            <span class="map-selector-icon" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="38" height="38">
+                <rect x="2" y="2" width="60" height="60" rx="15" fill="#232629" />
+                <path d="M 14 50 L 32 32 L 52 32" fill="none" stroke="#EAB308" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 32 12 L 32 32 L 50 14" fill="none" stroke="#3B82F6" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 14 14 L 50 50" fill="none" stroke="#FF5A3D" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="32" cy="32" r="9.5" fill="#FFFDF9" stroke="#232629" stroke-width="3.5" />
+                <circle cx="32" cy="32" r="3.5" fill="#FF5A3D" />
+              </svg>
+            </span>
+            <div class="map-selector-titles">
+              <h1 id="map-selector-title">MINI RAIL</h1>
+              <p class="map-selector-tagline">Regional Rail &amp; Metro Network Builder</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="map-cards-grid">
+          <button id="map-card-milano" class="map-card" type="button" data-map="milano">
+            <div class="map-card-preview" aria-hidden="true">
+              <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice">
+                <!-- Prealps northern peaks -->
+                <polygon points="44,18 68,2 96,20 72,28" class="svg-mtn" />
+                <polygon points="104,16 128,4 152,18 124,25" class="svg-mtn" />
+                <polygon points="154,20 180,5 202,22 176,28" class="svg-mtn" />
+                <!-- Ticino, Lambro, Adda rivers -->
+                <path d="M 38,-4 C 32,34 45,74 36,124" fill="none" class="svg-river" stroke-width="6" stroke-linecap="round" />
+                <path d="M 164,-4 C 158,36 172,72 162,124" fill="none" class="svg-river" stroke-width="4.2" stroke-linecap="round" />
+                <path d="M 206,-4 C 198,38 214,76 204,124" fill="none" class="svg-river" stroke-width="5.5" stroke-linecap="round" />
+                <!-- Idroscalo basin -->
+                <ellipse cx="185" cy="70" rx="5.5" ry="13" class="svg-lake" />
+                <!-- Navigli canals & Darsena -->
+                <path d="M 102,76 L 48,96" fill="none" class="svg-canal" stroke-width="2.4" stroke-linecap="round" />
+                <path d="M 102,76 L 94,122" fill="none" class="svg-canal" stroke-width="2.2" stroke-linecap="round" />
+                <circle cx="102" cy="76" r="3.4" class="svg-canal-fill" />
+                <!-- Metro Lines M1-M5 -->
+                <path d="M 52,38 L 96,60 L 122,60 L 154,38" fill="none" stroke="#E2231A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 86,98 L 106,74 L 130,44 L 156,44" fill="none" stroke="#00843D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 118,22 L 118,62 L 146,96" fill="none" stroke="#F2A900" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 74,72 L 120,62 L 176,68" fill="none" stroke="#0033A0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 66,56 L 96,46 L 124,42" fill="none" stroke="#A77BCA" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Stations & Airports -->
+                <circle cx="120" cy="60" r="4.2" class="svg-node" />
+                <circle cx="130" cy="44" r="4.2" class="svg-node" />
+                <circle cx="96" cy="48" r="3.4" class="svg-node" />
+                <circle cx="24" cy="36" r="4.4" class="svg-airport" />
+                <circle cx="176" cy="68" r="4.4" class="svg-airport" />
+                <circle cx="222" cy="48" r="4.4" class="svg-airport" />
+              </svg>
+            </div>
+            <div class="map-card-body">
+              <div class="map-card-top">
+                <h2 class="map-card-title">Milano</h2>
+                <span class="map-card-badge">LIN &middot; MXP &middot; BGY</span>
+              </div>
+              <p class="map-card-sub">Metro &middot; Passante &middot; 3 Airports</p>
+              <div class="map-card-footer">
+                <span class="map-line-swatches" aria-hidden="true">
+                  <i style="background:#E2231A"></i>
+                  <i style="background:#00843D"></i>
+                  <i style="background:#F2A900"></i>
+                  <i style="background:#0033A0"></i>
+                  <i style="background:#A77BCA"></i>
+                  <i style="background:#0097A7"></i>
+                  <i style="background:#9F1239"></i>
+                </span>
+                <span class="map-best-pill">BEST: <strong id="best-score-milano">0</strong></span>
+              </div>
+            </div>
+          </button>
+
+          <button id="map-card-random" class="map-card" type="button" data-map="random">
+            <div class="map-card-preview" aria-hidden="true">
+              <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice">
+                <!-- Hills & Mountains -->
+                <ellipse cx="64" cy="76" rx="28" ry="17" class="svg-hill" />
+                <ellipse cx="64" cy="76" rx="16" ry="9" class="svg-hill" />
+                <polygon points="160,26 184,8 210,28 192,38 170,36" class="svg-mtn" />
+                <polygon points="18,28 38,14 58,32 34,40" class="svg-mtn" />
+                <!-- Procedural River -->
+                <path d="M -4,88 C 52,82 88,42 136,54 C 176,64 198,96 244,86" fill="none" class="svg-river" stroke-width="6.5" stroke-linecap="round" />
+                <!-- Transit lines -->
+                <path d="M 46,56 L 94,56 L 138,34 L 188,62" fill="none" stroke="#D94E34" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 88,96 L 116,68 L 154,70 L 182,42" fill="none" stroke="#2563EB" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 52,32 L 94,56 L 116,68 L 132,100" fill="none" stroke="#EAB308" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 154,70 L 204,70" fill="none" stroke="#16A34A" stroke-width="3" stroke-linecap="round" />
+                <!-- Station nodes -->
+                <circle cx="94" cy="56" r="4.2" class="svg-node" />
+                <circle cx="116" cy="68" r="4.2" class="svg-node" />
+                <circle cx="154" cy="70" r="3.6" class="svg-node" />
+                <rect x="184" y="58" width="7" height="7" rx="1.5" class="svg-node" />
+                <polygon points="52,27 57,36 47,36" class="svg-node" />
+              </svg>
+            </div>
+            <div class="map-card-body">
+              <div class="map-card-top">
+                <h2 class="map-card-title">Random Valley</h2>
+                <span class="map-card-badge">4 Archetypes</span>
+              </div>
+              <p class="map-card-sub">Procedural Rivers &amp; Mountains</p>
+              <div class="map-card-footer">
+                <span class="map-line-swatches" aria-hidden="true">
+                  <i style="background:#D94E34"></i>
+                  <i style="background:#2563EB"></i>
+                  <i style="background:#EAB308"></i>
+                  <i style="background:#16A34A"></i>
+                  <i style="background:#9333EA"></i>
+                  <i style="background:#0891B2"></i>
+                </span>
+                <span class="map-best-pill">BEST: <strong id="best-score-random">0</strong></span>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <div class="map-selector-footer">
+          <button id="btn-menu-theme" class="secondary-btn map-footer-btn" type="button" aria-label="Toggle Day/Night Mode">
+            <span id="btn-menu-theme-icon" aria-hidden="true">&#9790;</span>
+            <span id="btn-menu-theme-label">Night Mode</span>
+          </button>
+          <button id="btn-menu-resume" class="primary-btn map-resume-btn hidden" type="button">Resume Current Map</button>
+        </div>
       </div>
     </div>
   </div>

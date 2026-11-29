@@ -1,4 +1,5 @@
 import { CONFIG, edgeKey } from './state.js';
+import { buildMilanoWorld } from './milanoMap.js';
 
 function dist2(ax, ay, bx, by) {
   const dx = ax - bx;
@@ -844,11 +845,33 @@ function generateArchetypeTerrain(state) {
   state.hills = generateHills(rng, { rivers, lakes }, mountains);
 }
 
-function createStation(id, x, y, spec) {
-  const { kind, subtype, name, tier = 1, cityCode = null, crestColor = null } = spec;
+export function createStation(id, x, y, spec = {}, rng = null) {
+  const {
+    kind,
+    subtype: rawSubtype,
+    name,
+    tier = 1,
+    cityCode: rawCityCode = null,
+    code = null,
+    crestColor: rawCrestColor = null,
+    color = null,
+    airportCode = null,
+    venueKind = null,
+    wave = 0,
+  } = spec;
 
+  const rand = typeof rng === 'function' ? rng : () => ((id * 0.37) % 1);
+  const cityCode = rawCityCode ?? code ?? null;
+  const crestColor = rawCrestColor ?? color ?? null;
+
+  let subtype = rawSubtype;
   let capacity = 6;
   let goodsTarget = null;
+  let resolvedAirportCode = airportCode;
+  let resolvedVenueKind = venueKind;
+  let flightTimer;
+  let eventTimer;
+
   if (kind === 'settlement') {
     const tierCfg = CONFIG.SETTLEMENT_TIERS[tier] || CONFIG.SETTLEMENT_TIERS[1];
     capacity = tierCfg.capacity;
@@ -857,9 +880,19 @@ function createStation(id, x, y, spec) {
     capacity = 8;
   } else if (kind === 'resource') {
     capacity = 6;
+  } else if (kind === 'airport') {
+    subtype = 'airport';
+    resolvedAirportCode = airportCode || 'LIN';
+    capacity = CONFIG.AIRPORT_CAPACITY ?? 12;
+    flightTimer = spec.flightTimer ?? (16 + rand() * 8);
+  } else if (kind === 'venue') {
+    resolvedVenueKind = venueKind || rawSubtype || 'duomo';
+    subtype = resolvedVenueKind;
+    capacity = CONFIG.VENUE_CAPACITY ?? 10;
+    eventTimer = spec.eventTimer ?? (22 + rand() * 14);
   }
 
-  return {
+  const station = {
     id,
     x,
     y,
@@ -869,6 +902,9 @@ function createStation(id, x, y, spec) {
     tier,
     cityCode,
     crestColor,
+    wave,
+    airportCode: resolvedAirportCode,
+    venueKind: resolvedVenueKind,
     goodsProgress: 0,
     goodsTarget,
     buildingSeeds: [],
@@ -885,7 +921,18 @@ function createStation(id, x, y, spec) {
     hoverScale: 1.0,
     hoverVel: 0,
   };
+
+  if (kind === 'airport') {
+    station.flightTimer = flightTimer;
+  }
+  if (kind === 'venue') {
+    station.eventTimer = eventTimer;
+  }
+
+  return station;
 }
+
+export { createMountainMassif as createOrganicMountain, createOrganicHill };
 
 function riverSideSign(river, x, y) {
   if (!river?.points?.length) return y >= 0 ? 1 : -1;
@@ -912,7 +959,18 @@ function shuffleInPlace(arr, rng) {
 }
 
 export function generateWorld(state) {
+  if (state.mapId === 'milano') {
+    buildMilanoWorld(state, {
+      createStation,
+      createOrganicMountain: createMountainMassif,
+      createOrganicHill,
+      updateTargetCameraZoom,
+    });
+    return;
+  }
+
   const rng = state.rng;
+  state.canals = [];
   generateArchetypeTerrain(state);
   state.stations = [];
   state.stationById = new Map();
@@ -1210,7 +1268,7 @@ export function generateWorld(state) {
         };
       }
 
-      const st = createStation(id, chosen.x, chosen.y, spec);
+      const st = createStation(id, chosen.x, chosen.y, spec, rng);
       placed.push(st);
       state.pendingSpawns.push(st);
     }
@@ -1222,7 +1280,34 @@ export function generateWorld(state) {
 
 export function spawnNextStation(state) {
   if (state.nextSpawnIndex >= state.pendingSpawns.length) return null;
-  const st = state.pendingSpawns[state.nextSpawnIndex++];
+  const raw = state.pendingSpawns[state.nextSpawnIndex++];
+  let st = raw;
+  if (!st || !Array.isArray(st.queue)) {
+    const nextId = raw?.id ?? (state.stations.length + 1);
+    st = createStation(nextId, raw.x, raw.y, raw, state.rng);
+  }
+  if (raw?.cityCode && !st.cityCode) st.cityCode = raw.cityCode;
+  if (raw?.code && !st.cityCode) st.cityCode = raw.code;
+  if (raw?.crestColor && !st.crestColor) st.crestColor = raw.crestColor;
+  if (raw?.color && !st.crestColor) st.crestColor = raw.color;
+  if (raw?.wave !== undefined && st.wave === undefined) st.wave = raw.wave;
+  if (st.kind === 'airport') {
+    st.airportCode = st.airportCode || raw?.airportCode || 'LIN';
+    st.subtype = 'airport';
+    st.capacity = st.capacity ?? (CONFIG.AIRPORT_CAPACITY ?? 12);
+    if (typeof st.flightTimer !== 'number') {
+      const rand = typeof state.rng === 'function' ? state.rng : () => 0.5;
+      st.flightTimer = 16 + rand() * 8;
+    }
+  } else if (st.kind === 'venue') {
+    st.venueKind = st.venueKind || raw?.venueKind || st.subtype || 'duomo';
+    st.subtype = st.venueKind;
+    st.capacity = st.capacity ?? (CONFIG.VENUE_CAPACITY ?? 10);
+    if (typeof st.eventTimer !== 'number') {
+      const rand = typeof state.rng === 'function' ? state.rng : () => 0.5;
+      st.eventTimer = 22 + rand() * 14;
+    }
+  }
   st.pulse = 1.0;
   state.stations.push(st);
   state.stationById.set(st.id, st);

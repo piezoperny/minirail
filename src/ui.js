@@ -1,12 +1,31 @@
 import {
   CONFIG,
+  getLineCode,
   getLineColor,
+  getLineName,
+  getMapConfig,
+  getMaxLines,
+  loadHighScores,
   resetCameraToFit,
+  saveHighScore,
   showHint,
   worldToScreen,
   zoomCameraAtScreenPoint,
 } from './state.js';
 import { clearLine, continueEndlessMode } from './simulation.js';
+
+function getContrastTextColor(hex) {
+  if (typeof hex !== 'string' || !hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) {
+    return '#FFFDF9';
+  }
+  const full =
+    hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+  const r = parseInt(full.slice(1, 3), 16);
+  const g = parseInt(full.slice(3, 5), 16);
+  const b = parseInt(full.slice(5, 7), 16);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.65 ? '#181B20' : '#FFFDF9';
+}
 
 function createAudioEngine(state) {
   let ctx = null;
@@ -52,6 +71,8 @@ function createAudioEngine(state) {
         commuter: 523.25,
         local: 587.33,
         intercity: 659.25,
+        airport: 783.99,
+        venue: 698.46,
         raw: 392.0,
         goods: 440.0,
         square: 523.25,
@@ -64,6 +85,14 @@ function createAudioEngine(state) {
     onStationSpawn() {
       playTone(392.0, 0.18, 0.04, 'triangle', 0);
       playTone(523.25, 0.22, 0.04, 'triangle', 0.09);
+    },
+    onAirportFlight() {
+      playTone(659.25, 0.14, 0.028, 'sine', 0);
+      playTone(987.77, 0.22, 0.028, 'sine', 0.08);
+    },
+    onVenueEvent() {
+      playTone(523.25, 0.15, 0.026, 'triangle', 0);
+      playTone(659.25, 0.2, 0.026, 'sine', 0.07);
     },
     onCityGrow() {
       playTone(523.25, 0.22, 0.045, 'triangle', 0);
@@ -213,11 +242,14 @@ function buildDraftPackPool(state) {
     },
   ];
 
-  if (state.unlockedLines < CONFIG.MAX_LINES) {
-    const nextColor = getLineColor(state, state.unlockedLines);
+  const maxLines = getMaxLines(state);
+  if (state.unlockedLines < maxLines) {
+    const nextIdx = state.unlockedLines;
+    const nextColor = getLineColor(state, nextIdx);
+    const nextName = getLineName(state, nextIdx);
     pool.unshift({
       id: 'newLine',
-      label: 'New Line',
+      label: `Unlock ${nextName}`,
       svg: `
         <svg viewBox="0 0 64 40" width="58" height="36" aria-hidden="true">
           <circle cx="32" cy="20" r="13" fill="${nextColor}"/>
@@ -226,7 +258,7 @@ function buildDraftPackPool(state) {
         </svg>
       `,
       apply: () => {
-        state.unlockedLines = Math.min(CONFIG.MAX_LINES, state.unlockedLines + 1);
+        state.unlockedLines = Math.min(getMaxLines(state), state.unlockedLines + 1);
       },
     });
   }
@@ -239,7 +271,7 @@ function buildDraftPackPool(state) {
   return [first, second];
 }
 
-export function setupUI(state, callbacks) {
+export function setupUI(state, callbacks = {}) {
   const audio = createAudioEngine(state);
   window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 
@@ -264,6 +296,8 @@ export function setupUI(state, callbacks) {
   const hintEl = document.getElementById('hint-banner');
   const edgeAlertsEl = document.getElementById('edge-alerts');
 
+  const mapsBtn = document.getElementById('btn-maps');
+  const mapsBtnLabel = document.getElementById('btn-maps-label');
   const speedButtons = Array.from(document.querySelectorAll('.speed-btn'));
   const fitBtn = document.getElementById('btn-fit');
   const themeBtn = document.getElementById('btn-theme');
@@ -273,19 +307,32 @@ export function setupUI(state, callbacks) {
   const helpCloseBtn = document.getElementById('btn-help-close');
   const helpSeedEl = document.getElementById('help-seed');
   const helpNewMapBtn = document.getElementById('btn-help-new-map');
+  const helpSwitchMapBtn = document.getElementById('btn-help-switch-map');
 
   const gameOverModal = document.getElementById('gameover-modal');
   const continueEndlessBtn = document.getElementById('btn-continue-endless');
+  const switchMapBtn = document.getElementById('btn-switch-map');
   const finalDaysEl = document.getElementById('final-days');
   const finalDelivEl = document.getElementById('final-deliveries');
   const finalGoodsEl = document.getElementById('final-goods');
   const finalGrownEl = document.getElementById('final-grown');
+  const finalMapNameEl = document.getElementById('final-map-name');
+  const finalBestEl = document.getElementById('final-best');
   const gameOverReasonEl = document.getElementById('gameover-reason');
 
   const draftModal = document.getElementById('draft-modal');
   const draftWeekEl = document.getElementById('draft-week-num');
   const draftPromptEl = document.getElementById('draft-prompt');
   const draftChoicesEl = document.getElementById('draft-choices');
+
+  const mapSelectorModal = document.getElementById('map-selector-modal');
+  const mapCards = Array.from(document.querySelectorAll('#map-selector-modal [data-map]'));
+  const bestScoreMilanoEl = document.getElementById('best-score-milano');
+  const bestScoreRandomEl = document.getElementById('best-score-random');
+  const menuThemeBtn = document.getElementById('btn-menu-theme');
+  const menuThemeIconEl = document.getElementById('btn-menu-theme-icon');
+  const menuThemeLabelEl = document.getElementById('btn-menu-theme-label');
+  const menuResumeBtn = document.getElementById('btn-menu-resume');
 
   const countEls = {
     express: document.getElementById('count-express'),
@@ -298,6 +345,10 @@ export function setupUI(state, callbacks) {
   };
 
   let activeDraft = null;
+  let linePills = [];
+  let renderedMapId = null;
+  let hasActiveSession = state.phase !== 'menu';
+  let phaseBeforeMenu = state.phase === 'menu' ? 'playing' : state.phase;
   const edgePillMap = new Map();
 
   function toggleTheme() {
@@ -308,7 +359,43 @@ export function setupUI(state, callbacks) {
     } catch {
       // ignore storage errors
     }
+    callbacks.onToggleTheme?.(state.theme);
     syncUI();
+  }
+
+  function openMapSelector(fromPhase) {
+    phaseBeforeMenu = fromPhase || state.phase;
+    if (state.phase === 'playing') {
+      state.savedSpeedBeforeModal = state.speed || 1;
+      state.speed = 0;
+    }
+    state.interaction.selectedTool = null;
+    state.interaction.spotlightLineId = null;
+    state.phase = 'menu';
+    syncUI();
+  }
+
+  function resumeFromMenu() {
+    if (!hasActiveSession || phaseBeforeMenu !== 'playing') return;
+    if (typeof callbacks.onResumeFromMenu === 'function') {
+      callbacks.onResumeFromMenu();
+    } else {
+      state.phase = 'playing';
+      state.speed = Math.max(1, state.savedSpeedBeforeModal || 1);
+    }
+    syncUI();
+  }
+
+  function triggerNewMap(seedValue) {
+    activeDraft = null;
+    draftModal?.classList.add('hidden');
+    hasActiveSession = true;
+    phaseBeforeMenu = 'playing';
+    if (typeof callbacks.onNewMap === 'function') {
+      callbacks.onNewMap(seedValue, state.mapId);
+    } else {
+      callbacks.onRestart?.(seedValue);
+    }
   }
 
   function renderDraftStep() {
@@ -391,7 +478,6 @@ export function setupUI(state, callbacks) {
     draftModal.classList.remove('hidden');
   }
 
-  // Build line pills
   const clearLineBtn = document.getElementById('btn-clear-line');
   const topHudEl = document.getElementById('top-hud');
   const bottomDockEl = document.getElementById('bottom-dock');
@@ -411,89 +497,151 @@ export function setupUI(state, callbacks) {
 
   clearLineBtn?.addEventListener('click', () => {
     const lineId = state.activeLineId;
-    if (lineId >= state.unlockedLines || state.lines[lineId].stations.length === 0) return;
+    const maxUnlocked = Math.min(state.unlockedLines, getMaxLines(state));
+    if (lineId >= maxUnlocked || !state.lines[lineId] || state.lines[lineId].stations.length === 0) return;
     clearLine(state, lineId);
     if (state.interaction.spotlightLineId === lineId) {
       state.interaction.spotlightLineId = null;
     }
-    showHint(state, `${CONFIG.LINE_NAMES[lineId]} Line cleared`);
+    showHint(state, `${getLineName(state, lineId)} Line cleared`);
     syncUI();
   });
 
-  const linePills = [];
-  dockLines.innerHTML = '';
-  for (let i = 0; i < CONFIG.MAX_LINES; i++) {
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.className = 'line-pill';
-    pill.style.backgroundColor = getLineColor(state, i);
-    pill.title = `${CONFIG.LINE_NAMES[i]} Line (Right-click to clear)`;
-    pill.dataset.lineId = String(i);
-    let pillHoldTimer = null;
-    let pillLongPressed = false;
-    pill.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch' || i >= state.unlockedLines || state.lines[i].stations.length === 0) {
-        return;
+  function rebuildLinePills() {
+    if (!dockLines) return;
+    renderedMapId = state.mapId;
+    dockLines.innerHTML = '';
+    linePills = [];
+    const maxLines = getMaxLines(state);
+
+    for (let i = 0; i < maxLines; i++) {
+      const code = getLineCode(state, i);
+      const name = getLineName(state, i);
+      const color = getLineColor(state, i);
+
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'line-pill';
+      if (code) {
+        pill.classList.add('has-code');
+        if (code.length >= 3) pill.classList.add('is-wide-code');
+        const codeEl = document.createElement('span');
+        codeEl.className = 'line-pill-code';
+        codeEl.textContent = code;
+        pill.appendChild(codeEl);
+        pill.style.color = getContrastTextColor(color);
       }
-      pillLongPressed = false;
-      pillHoldTimer = setTimeout(() => {
-        pillHoldTimer = null;
-        pillLongPressed = true;
+      pill.style.backgroundColor = color;
+      pill.title = `${name} Line (Right-click to clear)`;
+      pill.setAttribute('aria-label', `${name} Line`);
+      pill.dataset.lineId = String(i);
+
+      let pillHoldTimer = null;
+      let pillLongPressed = false;
+      pill.addEventListener('pointerdown', (e) => {
+        if (
+          e.pointerType !== 'touch' ||
+          i >= state.unlockedLines ||
+          !state.lines[i] ||
+          state.lines[i].stations.length === 0
+        ) {
+          return;
+        }
+        pillLongPressed = false;
+        pillHoldTimer = setTimeout(() => {
+          pillHoldTimer = null;
+          pillLongPressed = true;
+          clearLine(state, i);
+          if (state.interaction.spotlightLineId === i) {
+            state.interaction.spotlightLineId = null;
+          }
+          showHint(state, `${getLineName(state, i)} Line cleared`);
+          syncUI();
+        }, 480);
+      });
+      const cancelPillHold = () => {
+        if (pillHoldTimer) {
+          clearTimeout(pillHoldTimer);
+          pillHoldTimer = null;
+        }
+      };
+      pill.addEventListener('pointerup', cancelPillHold);
+      pill.addEventListener('pointercancel', cancelPillHold);
+      pill.addEventListener('pointerleave', () => {
+        cancelPillHold();
+        if (state.interaction.spotlightLineId === i) {
+          state.interaction.spotlightLineId = null;
+        }
+      });
+      pill.addEventListener('click', () => {
+        if (pillLongPressed) {
+          pillLongPressed = false;
+          return;
+        }
+        if (i >= state.unlockedLines || i >= getMaxLines(state)) return;
+        state.activeLineId = i;
+        syncUI();
+      });
+      pill.addEventListener('pointerenter', () => {
+        if (i < state.unlockedLines && state.lines[i] && state.lines[i].stations.length >= 2) {
+          state.interaction.spotlightLineId = i;
+        }
+      });
+      pill.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (i >= state.unlockedLines || !state.lines[i] || state.lines[i].stations.length === 0) return;
         clearLine(state, i);
         if (state.interaction.spotlightLineId === i) {
           state.interaction.spotlightLineId = null;
         }
-        showHint(state, `${CONFIG.LINE_NAMES[i]} Line cleared`);
+        showHint(state, `${getLineName(state, i)} Line cleared`);
         syncUI();
-      }, 480);
-    });
-    const cancelPillHold = () => {
-      if (pillHoldTimer) {
-        clearTimeout(pillHoldTimer);
-        pillHoldTimer = null;
-      }
-    };
-    pill.addEventListener('pointerup', cancelPillHold);
-    pill.addEventListener('pointercancel', cancelPillHold);
-    pill.addEventListener('pointerleave', () => {
-      cancelPillHold();
-      if (state.interaction.spotlightLineId === i) {
-        state.interaction.spotlightLineId = null;
-      }
-    });
-    pill.addEventListener('click', () => {
-      if (pillLongPressed) {
-        pillLongPressed = false;
-        return;
-      }
-      if (i >= state.unlockedLines) return;
-      state.activeLineId = i;
-      syncUI();
-    });
-    pill.addEventListener('pointerenter', () => {
-      if (i < state.unlockedLines && state.lines[i].stations.length >= 2) {
-        state.interaction.spotlightLineId = i;
-      }
-    });
-    pill.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      if (i >= state.unlockedLines || state.lines[i].stations.length === 0) return;
-      clearLine(state, i);
-      if (state.interaction.spotlightLineId === i) {
-        state.interaction.spotlightLineId = null;
-      }
-      showHint(state, `${CONFIG.LINE_NAMES[i]} Line cleared`);
-      syncUI();
-    });
-    dockLines.appendChild(pill);
-    linePills.push(pill);
+      });
+      dockLines.appendChild(pill);
+      linePills.push(pill);
+    }
   }
+
+  rebuildLinePills();
 
   function setSpeed(spd) {
     if (state.phase !== 'playing') return;
     state.speed = spd;
     syncUI();
   }
+
+  mapsBtn?.addEventListener('click', () => {
+    if (state.phase === 'menu') return;
+    openMapSelector(state.phase);
+  });
+
+  mapCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      const mapId = card.dataset.map;
+      if (!mapId) return;
+      const newSeed = Math.floor(Math.random() * 0xffffffff);
+      activeDraft = null;
+      draftModal?.classList.add('hidden');
+      helpModal?.classList.add('hidden');
+      hasActiveSession = true;
+      phaseBeforeMenu = 'playing';
+      if (typeof callbacks.onSelectMap === 'function') {
+        callbacks.onSelectMap(mapId, newSeed);
+      } else if (typeof callbacks.onRestart === 'function') {
+        state.mapId = mapId;
+        callbacks.onRestart(newSeed);
+      }
+      syncUI();
+    });
+  });
+
+  menuThemeBtn?.addEventListener('click', () => {
+    toggleTheme();
+  });
+
+  menuResumeBtn?.addEventListener('click', () => {
+    resumeFromMenu();
+  });
 
   speedButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -503,6 +651,7 @@ export function setupUI(state, callbacks) {
 
   fitBtn?.addEventListener('click', () => {
     resetCameraToFit(state);
+    callbacks.onResetView?.();
   });
 
   themeBtn?.addEventListener('click', () => {
@@ -523,37 +672,43 @@ export function setupUI(state, callbacks) {
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
-      e.preventDefault();
       if (!e.repeat && state.phase === 'playing') {
+        e.preventDefault();
         setSpeed(state.speed === 0 ? 1 : 0);
       }
-    } else if (e.key === '1') {
+    } else if (e.key === '1' && !e.altKey) {
       setSpeed(1);
-    } else if (e.key === '2') {
+    } else if (e.key === '2' && !e.altKey) {
       setSpeed(2);
-    } else if (e.key === '+' || e.key === '=') {
+    } else if ((e.key === '+' || e.key === '=') && state.phase === 'playing') {
       zoomCameraAtScreenPoint(
         state,
         state.viewport.width * 0.5,
         state.viewport.height * 0.5,
         1.18
       );
-    } else if (e.key === '-' || e.key === '_') {
+    } else if ((e.key === '-' || e.key === '_') && state.phase === 'playing') {
       zoomCameraAtScreenPoint(
         state,
         state.viewport.width * 0.5,
         state.viewport.height * 0.5,
         1 / 1.18
       );
-    } else if (e.key === 'f' || e.key === 'F' || e.key === '0') {
+    } else if ((e.key === 'f' || e.key === 'F' || e.key === '0') && state.phase === 'playing') {
       resetCameraToFit(state);
+      callbacks.onResetView?.();
     } else if (e.key === 'n' || e.key === 'N') {
       toggleTheme();
     } else if (e.key === 'm' || e.key === 'M') {
       state.muted = !state.muted;
       syncUI();
     } else if (e.key === 'Escape') {
-      helpModal.classList.add('hidden');
+      if (helpModal && !helpModal.classList.contains('hidden')) {
+        helpModal.classList.add('hidden');
+      } else if (state.phase === 'menu' && hasActiveSession && phaseBeforeMenu === 'playing') {
+        resumeFromMenu();
+        return;
+      }
       state.interaction.selectedTool = null;
       syncUI();
     }
@@ -561,24 +716,30 @@ export function setupUI(state, callbacks) {
 
   continueEndlessBtn?.addEventListener('click', () => {
     continueEndlessMode(state);
+    hasActiveSession = true;
     showHint(state, 'Endless Mode active — build without limits!');
     syncUI();
   });
   helpNewMapBtn?.addEventListener('click', () => {
     helpModal.classList.add('hidden');
-    activeDraft = null;
-    draftModal.classList.add('hidden');
-    callbacks.onRestart?.(Math.floor(Math.random() * 0xffffffff));
+    triggerNewMap(Math.floor(Math.random() * 0xffffffff));
+  });
+  helpSwitchMapBtn?.addEventListener('click', () => {
+    helpModal.classList.add('hidden');
+    openMapSelector(state.phase === 'gameover' ? 'gameover' : 'playing');
   });
   document.getElementById('btn-retry-seed')?.addEventListener('click', () => {
     activeDraft = null;
     draftModal.classList.add('hidden');
+    hasActiveSession = true;
+    phaseBeforeMenu = 'playing';
     callbacks.onRestart?.(state.seed);
   });
   document.getElementById('btn-new-map')?.addEventListener('click', () => {
-    activeDraft = null;
-    draftModal.classList.add('hidden');
-    callbacks.onRestart?.(Math.floor(Math.random() * 0xffffffff));
+    triggerNewMap(Math.floor(Math.random() * 0xffffffff));
+  });
+  switchMapBtn?.addEventListener('click', () => {
+    openMapSelector('gameover');
   });
 
   function syncEdgeAlerts() {
@@ -659,6 +820,27 @@ export function setupUI(state, callbacks) {
     if (document.documentElement.dataset.theme !== state.theme) {
       document.documentElement.dataset.theme = state.theme;
     }
+    if (document.documentElement.dataset.phase !== state.phase) {
+      document.documentElement.dataset.phase = state.phase;
+    }
+    if (state.phase === 'playing') {
+      hasActiveSession = true;
+    }
+
+    if (renderedMapId !== state.mapId) {
+      rebuildLinePills();
+    }
+
+    const maxLines = getMaxLines(state);
+    const maxUnlocked = Math.min(state.unlockedLines, maxLines);
+    if (state.activeLineId >= maxUnlocked) {
+      state.activeLineId = 0;
+    }
+
+    const mapCfg = getMapConfig(state);
+    if (mapsBtnLabel) {
+      mapsBtnLabel.textContent = state.mapId === 'random' ? 'Valley' : mapCfg.name;
+    }
 
     scoreEl.textContent = String(state.deliveriesTotal);
     goodsEl.textContent = String(state.deliveriesGoods ?? 0);
@@ -686,12 +868,23 @@ export function setupUI(state, callbacks) {
     if (themeBtn) {
       themeBtn.textContent = state.theme === 'night' ? '☀' : '☾';
     }
+    if (menuThemeIconEl) {
+      menuThemeIconEl.textContent = state.theme === 'night' ? '☀' : '☾';
+    }
+    if (menuThemeLabelEl) {
+      menuThemeLabelEl.textContent = state.theme === 'night' ? 'Day Mode' : 'Night Mode';
+    }
     muteBtn.textContent = state.muted ? '🔇' : '🔊';
 
     linePills.forEach((pill, i) => {
-      const unlocked = i < state.unlockedLines;
-      const inUse = state.lines[i].stations.length >= 2;
-      pill.style.backgroundColor = getLineColor(state, i);
+      const line = state.lines[i];
+      const unlocked = i < maxUnlocked;
+      const inUse = Boolean(line && line.stations.length >= 2);
+      const color = getLineColor(state, i);
+      pill.style.backgroundColor = color;
+      if (pill.classList.contains('has-code')) {
+        pill.style.color = getContrastTextColor(color);
+      }
       pill.classList.toggle('locked', !unlocked);
       pill.classList.toggle('in-use', inUse);
       pill.classList.toggle('active', i === state.activeLineId);
@@ -730,6 +923,30 @@ export function setupUI(state, callbacks) {
 
     syncEdgeAlerts();
 
+    if (state.phase === 'menu') {
+      const scores = loadHighScores();
+      const milanoBest = Math.max(
+        scores.milano || 0,
+        state.mapId === 'milano' ? Math.max(state.bestScore || 0, state.deliveriesTotal || 0) : 0
+      );
+      const randomBest = Math.max(
+        scores.random || 0,
+        state.mapId === 'random' ? Math.max(state.bestScore || 0, state.deliveriesTotal || 0) : 0
+      );
+      if (bestScoreMilanoEl) bestScoreMilanoEl.textContent = String(milanoBest);
+      if (bestScoreRandomEl) bestScoreRandomEl.textContent = String(randomBest);
+      mapCards.forEach((card) => {
+        card.classList.toggle('is-current-map', hasActiveSession && card.dataset.map === state.mapId);
+      });
+      if (menuResumeBtn) {
+        const canResume = hasActiveSession && phaseBeforeMenu === 'playing';
+        menuResumeBtn.classList.toggle('hidden', !canResume);
+      }
+      mapSelectorModal?.classList.remove('hidden');
+    } else {
+      mapSelectorModal?.classList.add('hidden');
+    }
+
     if (state.phase === 'draft' && !activeDraft) {
       openDraftModal();
     } else if (state.phase !== 'draft') {
@@ -738,10 +955,15 @@ export function setupUI(state, callbacks) {
     }
 
     if (state.phase === 'gameover') {
+      const scores = saveHighScore(state.mapId, state.deliveriesTotal);
+      const best = Math.max(scores[state.mapId] || 0, state.bestScore || 0, state.deliveriesTotal || 0);
+      state.bestScore = best;
       finalDaysEl.textContent = String(state.day);
       finalDelivEl.textContent = String(state.deliveriesTotal);
       finalGoodsEl.textContent = String(state.deliveriesGoods ?? 0);
       finalGrownEl.textContent = String(state.citiesGrown ?? 0);
+      if (finalMapNameEl) finalMapNameEl.textContent = mapCfg.name;
+      if (finalBestEl) finalBestEl.textContent = String(best);
       gameOverReasonEl.textContent = state.gameOverReason || 'Network overcrowded.';
       gameOverModal.classList.remove('hidden');
     } else {
@@ -755,6 +977,8 @@ export function setupUI(state, callbacks) {
     hooks: {
       onDelivery: (kind) => audio.onDelivery(kind),
       onStationSpawn: () => audio.onStationSpawn(),
+      onAirportFlight: (st) => audio.onAirportFlight(st),
+      onVenueEvent: (st) => audio.onVenueEvent(st),
       onCityGrow: () => audio.onCityGrow(),
       onLineStep: () => audio.onLineStep(),
       onOverflowTick: (st, frac) => audio.onOverflowTick(st, frac),

@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  getMaxLines,
   panCameraByScreenDelta,
   sampleTrainCarriagePose,
   screenToWorld,
@@ -124,9 +125,18 @@ export function hitTestCorridor(state, wx, wy, maxDist = 16) {
   return best;
 }
 
+function getUnlockedLineLimit(state) {
+  return Math.min(
+    state.unlockedLines ?? 0,
+    getMaxLines(state),
+    Array.isArray(state.lines) ? state.lines.length : 0
+  );
+}
+
 function chooseLineForStationDrag(state, stationId) {
+  const maxUnlocked = getUnlockedLineLimit(state);
   const active = state.lines[state.activeLineId];
-  if (active && active.id < state.unlockedLines) {
+  if (active && active.id < maxUnlocked) {
     if (active.stations.length === 0) return active.id;
     if (
       !active.isLoop &&
@@ -136,7 +146,7 @@ function chooseLineForStationDrag(state, stationId) {
     }
   }
 
-  for (let i = 0; i < state.unlockedLines; i++) {
+  for (let i = 0; i < maxUnlocked; i++) {
     const l = state.lines[i];
     if (
       l.stations.length >= 2 &&
@@ -147,7 +157,7 @@ function chooseLineForStationDrag(state, stationId) {
     }
   }
 
-  for (let i = 0; i < state.unlockedLines; i++) {
+  for (let i = 0; i < maxUnlocked; i++) {
     if (state.lines[i].stations.length === 0) return i;
   }
 
@@ -155,8 +165,9 @@ function chooseLineForStationDrag(state, stationId) {
 }
 
 function findInteriorLineForStation(state, stationId, preferActiveOnly = false) {
+  const maxUnlocked = getUnlockedLineLimit(state);
   const checkLine = (line) => {
-    if (!line || line.id >= state.unlockedLines || line.stations.length < 3) return null;
+    if (!line || line.id >= maxUnlocked || line.stations.length < 3) return null;
     const idx = line.stations.indexOf(stationId);
     if (idx === -1) return null;
     if (!line.isLoop && (idx === 0 || idx === line.stations.length - 1)) return null;
@@ -170,7 +181,7 @@ function findInteriorLineForStation(state, stationId, preferActiveOnly = false) 
   if (activeHit) return activeHit;
   if (preferActiveOnly) return null;
 
-  for (let i = state.unlockedLines - 1; i >= 0; i--) {
+  for (let i = maxUnlocked - 1; i >= 0; i--) {
     const hit = checkLine(state.lines[i]);
     if (hit) return hit;
   }
@@ -285,7 +296,26 @@ export function setupInput(canvas, state, callbacks) {
   };
 
   window.addEventListener('keydown', (e) => {
+    if (state.phase !== 'playing') {
+      spaceHeld = false;
+      return;
+    }
     if (e.code === 'Space') spaceHeld = true;
+    const maxUnlocked = getUnlockedLineLimit(state);
+    if (e.key === 'Tab' && maxUnlocked > 0) {
+      e.preventDefault();
+      state.activeLineId = (state.activeLineId + 1) % maxUnlocked;
+      callbacks.onNetworkChanged?.();
+      return;
+    }
+    if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
+      const idx = Number(e.code.slice(5)) - 1;
+      if (idx >= 0 && idx < maxUnlocked) {
+        e.preventDefault();
+        state.activeLineId = idx;
+        callbacks.onNetworkChanged?.();
+      }
+    }
   });
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') spaceHeld = false;
@@ -301,8 +331,8 @@ export function setupInput(canvas, state, callbacks) {
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (state.phase !== 'playing') return;
       e.preventDefault();
-      if (state.phase === 'gameover') return;
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -315,7 +345,7 @@ export function setupInput(canvas, state, callbacks) {
 
   // Prevent browser middle-click autoscroll
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 1) e.preventDefault();
+    if (e.button === 1 && state.phase === 'playing') e.preventDefault();
   });
 
   // Dock token drag & click-to-select
@@ -342,6 +372,7 @@ export function setupInput(canvas, state, callbacks) {
     e.preventDefault();
     if (state.phase !== 'playing') return;
     const { x, y } = getWorldPosFromClient(e.clientX, e.clientY);
+    const maxUnlocked = getUnlockedLineLimit(state);
 
     // Right-click train to reclaim to dock
     const tr = hitTestTrain(state, x, y);
@@ -356,10 +387,10 @@ export function setupInput(canvas, state, callbacks) {
     if (st) {
       let targetLine = null;
       const active = state.lines[state.activeLineId];
-      if (active && active.id < state.unlockedLines && active.stations.includes(st.id)) {
+      if (active && active.id < maxUnlocked && active.stations.includes(st.id)) {
         targetLine = active;
       } else {
-        for (let i = state.unlockedLines - 1; i >= 0; i--) {
+        for (let i = maxUnlocked - 1; i >= 0; i--) {
           if (state.lines[i].stations.includes(st.id)) {
             targetLine = state.lines[i];
             break;
@@ -402,6 +433,8 @@ export function setupInput(canvas, state, callbacks) {
   });
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (state.phase !== 'playing') return;
+
     if (e.pointerType === 'touch') {
       activeTouchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
       if (activeTouchPointers.size === 2) {
@@ -430,7 +463,7 @@ export function setupInput(canvas, state, callbacks) {
       return;
     }
 
-    if (e.button !== 0 || state.phase !== 'playing') return;
+    if (e.button !== 0) return;
 
     // Space + left-drag pans anywhere
     if (spaceHeld) {
@@ -506,8 +539,9 @@ export function setupInput(canvas, state, callbacks) {
     // 3. Check station drag: detach interior station OR start/extend line
     const st = hitTestStation(state, x, y, radii.station);
     if (st) {
+      const maxUnlocked = getUnlockedLineLimit(state);
       const activeLine = state.lines[state.activeLineId];
-      const activeIsEmpty = activeLine && activeLine.id < state.unlockedLines && activeLine.stations.length === 0;
+      const activeIsEmpty = activeLine && activeLine.id < maxUnlocked && activeLine.stations.length === 0;
       const activeInterior = !activeIsEmpty ? findInteriorLineForStation(state, st.id, true) : null;
 
       if (activeInterior) {
@@ -643,6 +677,10 @@ export function setupInput(canvas, state, callbacks) {
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (state.phase !== 'playing') {
+      cancelLongPress();
+      return;
+    }
     if (longPressStart) {
       const movePx = Math.hypot(e.clientX - longPressStart.clientX, e.clientY - longPressStart.clientY);
       if (movePx > 10) cancelLongPress();
