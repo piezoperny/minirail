@@ -1,8 +1,6 @@
 import {
   CONFIG,
-  getLineCode,
   getLineColor,
-  getLineName,
   getMapConfig,
   getMaxLines,
   loadHighScores,
@@ -13,19 +11,6 @@ import {
   zoomCameraAtScreenPoint,
 } from './state.js';
 import { clearLine, continueEndlessMode } from './simulation.js';
-
-function getContrastTextColor(hex) {
-  if (typeof hex !== 'string' || !hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) {
-    return '#FFFDF9';
-  }
-  const full =
-    hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
-  const r = parseInt(full.slice(1, 3), 16);
-  const g = parseInt(full.slice(3, 5), 16);
-  const b = parseInt(full.slice(5, 7), 16);
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.65 ? '#181B20' : '#FFFDF9';
-}
 
 function createAudioEngine(state) {
   let ctx = null;
@@ -68,17 +53,21 @@ function createAudioEngine(state) {
     unlock: () => ensureCtx(),
     onDelivery(kind) {
       const notes = {
+        passenger: 523.25,
+        crate: 440.0,
         commuter: 523.25,
         local: 587.33,
         intercity: 659.25,
         airport: 783.99,
         venue: 698.46,
-        raw: 392.0,
         goods: 440.0,
-        square: 523.25,
-        circle: 659.25,
+        circle: 523.25,
         triangle: 587.33,
-        diamond: 440.0,
+        square: 659.25,
+        pentagon: 698.46,
+        star: 739.99,
+        diamond: 783.99,
+        cross: 880.0,
       };
       playTone(notes[kind] || 523.25, 0.14, 0.035, 'sine');
     },
@@ -99,6 +88,12 @@ function createAudioEngine(state) {
       playTone(659.25, 0.24, 0.045, 'triangle', 0.075);
       playTone(783.99, 0.26, 0.045, 'triangle', 0.15);
       playTone(1046.5, 0.42, 0.055, 'sine', 0.225);
+    },
+    onFreightMilestone() {
+      playTone(523.25, 0.2, 0.045, 'triangle', 0);
+      playTone(659.25, 0.22, 0.045, 'triangle', 0.07);
+      playTone(783.99, 0.24, 0.045, 'triangle', 0.14);
+      playTone(1046.5, 0.38, 0.055, 'sine', 0.21);
     },
     onWeekEnd() {
       playTone(440.0, 0.25, 0.045, 'sine', 0);
@@ -137,7 +132,7 @@ function createAudioEngine(state) {
 const DRAFT_LOCOS = [
   {
     id: 'express',
-    label: 'Passenger',
+    label: 'Express',
     svg: `
       <svg viewBox="0 0 64 40" width="62" height="38" aria-hidden="true">
         <rect x="3" y="13" width="22" height="14" rx="7" fill="currentColor"/>
@@ -246,10 +241,9 @@ function buildDraftPackPool(state) {
   if (state.unlockedLines < maxLines) {
     const nextIdx = state.unlockedLines;
     const nextColor = getLineColor(state, nextIdx);
-    const nextName = getLineName(state, nextIdx);
     pool.unshift({
       id: 'newLine',
-      label: `Unlock ${nextName}`,
+      label: 'New Line',
       svg: `
         <svg viewBox="0 0 64 40" width="58" height="36" aria-hidden="true">
           <circle cx="32" cy="20" r="13" fill="${nextColor}"/>
@@ -289,7 +283,7 @@ export function setupUI(state, callbacks = {}) {
   const dockLines = document.getElementById('dock-lines');
   const scoreEl = document.getElementById('hud-score');
   const goodsEl = document.getElementById('hud-goods');
-  const citiesEl = document.getElementById('hud-cities');
+  const milestoneEl = document.getElementById('hud-milestone');
   const weekdayEl = document.getElementById('hud-weekday');
   const endlessPillEl = document.getElementById('hud-endless');
   const clockHandEl = document.getElementById('clock-hand-group');
@@ -503,7 +497,7 @@ export function setupUI(state, callbacks = {}) {
     if (state.interaction.spotlightLineId === lineId) {
       state.interaction.spotlightLineId = null;
     }
-    showHint(state, `${getLineName(state, lineId)} Line cleared`);
+    showHint(state, `Line ${lineId + 1} cleared`);
     syncUI();
   });
 
@@ -515,26 +509,22 @@ export function setupUI(state, callbacks = {}) {
     const maxLines = getMaxLines(state);
 
     for (let i = 0; i < maxLines; i++) {
-      const code = getLineCode(state, i);
-      const name = getLineName(state, i);
       const color = getLineColor(state, i);
+      const lineLabel = `Line ${i + 1}`;
 
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = 'line-pill';
-      if (code) {
-        pill.classList.add('has-code');
-        if (code.length >= 3) pill.classList.add('is-wide-code');
-        const codeEl = document.createElement('span');
-        codeEl.className = 'line-pill-code';
-        codeEl.textContent = code;
-        pill.appendChild(codeEl);
-        pill.style.color = getContrastTextColor(color);
-      }
       pill.style.backgroundColor = color;
-      pill.title = `${name} Line (Right-click to clear)`;
-      pill.setAttribute('aria-label', `${name} Line`);
+      pill.title = `${lineLabel} (Right-click to clear)`;
+      pill.setAttribute('aria-label', lineLabel);
       pill.dataset.lineId = String(i);
+      pill.innerHTML = `
+        <svg class="line-pill-lock" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+          <rect x="3.5" y="7.5" width="9" height="6.2" rx="1.5" fill="currentColor"/>
+          <path d="M5.5,7.5 V5.5 A2.5,2.5 0 0,1 10.5,5.5 V7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      `;
 
       let pillHoldTimer = null;
       let pillLongPressed = false;
@@ -555,7 +545,7 @@ export function setupUI(state, callbacks = {}) {
           if (state.interaction.spotlightLineId === i) {
             state.interaction.spotlightLineId = null;
           }
-          showHint(state, `${getLineName(state, i)} Line cleared`);
+          showHint(state, `${lineLabel} cleared`);
           syncUI();
         }, 480);
       });
@@ -594,7 +584,7 @@ export function setupUI(state, callbacks = {}) {
         if (state.interaction.spotlightLineId === i) {
           state.interaction.spotlightLineId = null;
         }
-        showHint(state, `${getLineName(state, i)} Line cleared`);
+        showHint(state, `${lineLabel} cleared`);
         syncUI();
       });
       dockLines.appendChild(pill);
@@ -843,10 +833,14 @@ export function setupUI(state, callbacks = {}) {
     }
 
     scoreEl.textContent = String(state.deliveriesTotal);
-    goodsEl.textContent = String(state.deliveriesGoods ?? 0);
-    citiesEl.textContent = String(
-      state.stations.filter((s) => s.kind === 'settlement' && s.tier === 3).length
-    );
+    if (goodsEl) {
+      goodsEl.textContent = String(state.deliveriesGoods ?? 0);
+    }
+    if (milestoneEl) {
+      const progress = state.freightMilestoneProgress ?? 0;
+      const target = CONFIG.FREIGHT_UPGRADE_TARGET ?? 8;
+      milestoneEl.textContent = `${progress}/${target}`;
+    }
 
     const dayIdx = ((state.day - 1) % CONFIG.DAY_NAMES.length + CONFIG.DAY_NAMES.length) % CONFIG.DAY_NAMES.length;
     weekdayEl.textContent = `W${state.week} · ${CONFIG.DAY_NAMES[dayIdx]}`;
@@ -882,12 +876,11 @@ export function setupUI(state, callbacks = {}) {
       const inUse = Boolean(line && line.stations.length >= 2);
       const color = getLineColor(state, i);
       pill.style.backgroundColor = color;
-      if (pill.classList.contains('has-code')) {
-        pill.style.color = getContrastTextColor(color);
-      }
       pill.classList.toggle('locked', !unlocked);
       pill.classList.toggle('in-use', inUse);
       pill.classList.toggle('active', i === state.activeLineId);
+      pill.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+      pill.setAttribute('aria-pressed', i === state.activeLineId ? 'true' : 'false');
     });
 
     if (clearLineBtn) {
@@ -961,7 +954,7 @@ export function setupUI(state, callbacks = {}) {
       finalDaysEl.textContent = String(state.day);
       finalDelivEl.textContent = String(state.deliveriesTotal);
       finalGoodsEl.textContent = String(state.deliveriesGoods ?? 0);
-      finalGrownEl.textContent = String(state.citiesGrown ?? 0);
+      finalGrownEl.textContent = String(state.freightMilestonesEarned ?? state.citiesGrown ?? 0);
       if (finalMapNameEl) finalMapNameEl.textContent = mapCfg.name;
       if (finalBestEl) finalBestEl.textContent = String(best);
       gameOverReasonEl.textContent = state.gameOverReason || 'Network overcrowded.';
@@ -980,6 +973,10 @@ export function setupUI(state, callbacks = {}) {
       onAirportFlight: (st) => audio.onAirportFlight(st),
       onVenueEvent: (st) => audio.onVenueEvent(st),
       onCityGrow: () => audio.onCityGrow(),
+      onFreightMilestone: () => {
+        audio.onFreightMilestone();
+        syncUI();
+      },
       onLineStep: () => audio.onLineStep(),
       onOverflowTick: (st, frac) => audio.onOverflowTick(st, frac),
       onWeekEnd: () => {

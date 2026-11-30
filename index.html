@@ -7,15 +7,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#232629">
-  <meta name="description" content="Mini Rail — Minimalist transit network builder. Connect hamlets, towns, factories, and cities with Passenger bullet trains and heavy Freight hoppers.">
+  <meta name="description" content="Mini Rail — Minimalist transit network builder. Connect shape-coded stations, factories, and airports with Express trains and shared-track Freight haulers.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Mini Rail — Minimalist Transit Network Builder">
-  <meta property="og:description" content="Draw octilinear rail lines, haul raw materials &amp; goods to grow cities, and manage Passenger &amp; Freight fleets across rivers, hills, and mountain passes.">
+  <meta property="og:description" content="Draw octilinear rail lines, route shape-coded passengers &amp; freight crates, and run Express &amp; Freight fleets with Double-Track overtaking across rivers and mountains.">
   <meta property="og:image" content="https://piezoperny.github.io/minirail/assets/og-card.png">
   <meta property="og:url" content="https://piezoperny.github.io/minirail/">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Mini Rail — Minimalist Transit Network Builder">
-  <meta name="twitter:description" content="Draw octilinear rail lines, haul raw materials &amp; goods to grow cities, and manage Passenger &amp; Freight fleets.">
+  <meta name="twitter:description" content="Draw octilinear rail lines, route shape-coded passengers &amp; freight crates, and manage shared-track Express &amp; Freight fleets.">
   <meta name="twitter:image" content="https://piezoperny.github.io/minirail/assets/og-card.png">
   <title>Mini Rail</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -64,8 +64,8 @@
           <span class="score-dot" aria-hidden="true"></span>
           <span id="hud-score" class="score-value">0</span>
           <div class="score-tooltip" role="tooltip">
-            <div class="tooltip-row"><span>Goods</span><strong id="hud-goods">0</strong></div>
-            <div class="tooltip-row"><span>Cities</span><strong id="hud-cities">1</strong></div>
+            <div class="tooltip-row"><span>Crates</span><strong id="hud-goods">0</strong></div>
+            <div class="tooltip-row"><span>Next Bonus</span><strong id="hud-milestone">0/8</strong></div>
           </div>
         </div>
       </div>
@@ -101,12 +101,12 @@
     <footer id="bottom-dock" class="hud-panel">
       <div class="dock-lines-wrap">
         <div class="dock-section" id="dock-lines" aria-label="Rail Lines"></div>
-        <button id="btn-clear-line" class="clear-line-btn is-hidden" type="button" title="Clear active line (or right-click / long-press line pill)" aria-label="Clear Active Line">✕</button>
+        <button id="btn-clear-line" class="clear-line-btn is-hidden" type="button" title="Clear active line (or right-click / long-press color swatch)" aria-label="Clear Active Line">✕</button>
       </div>
       <div class="dock-divider"></div>
       <div class="dock-tools-wrap">
       <div class="dock-section" id="dock-fleet" aria-label="Locomotives and Carriages">
-        <div class="dock-token" data-tool="express" draggable="false" title="Passenger Train (Bullet locomotive + 2 coaches for commuters &amp; intercity riders)">
+        <div class="dock-token" data-tool="express" draggable="false" title="Express Train (Fast bullet train for shape-coded passengers — glides past factories &amp; overtakes Freight on Double-Track)">
           <span class="token-icon token-express">
             <svg viewBox="0 0 46 20" width="40" height="18" aria-hidden="true">
               <rect x="2" y="5.5" width="16" height="9" rx="4.5" fill="currentColor"/>
@@ -118,10 +118,10 @@
               <path d="M35.5,6.8 Q41.5,7.2 42,10 Q41.5,12.8 35.5,13.2 Z" fill="var(--paper-bg)" opacity="0.92"/>
             </svg>
           </span>
-          <span class="token-label">PASSENGER</span>
+          <span class="token-label">EXPRESS</span>
           <span class="token-badge" id="count-express">1</span>
         </div>
-        <div class="dock-token" data-tool="freight" draggable="false" title="Freight Train (Dark-framed hopper + 2 wagons for Raw Materials &amp; Goods)">
+        <div class="dock-token" data-tool="freight" draggable="false" title="Freight Train (Hauls shape-coded crates from Factories to matching stations — +2 pts, +3 at Airports, free bonus every 8 crates)">
           <span class="token-icon token-freight">
             <svg viewBox="0 0 46 20" width="40" height="18" aria-hidden="true">
               <rect x="2" y="4.5" width="17" height="11" rx="2" fill="#1E293B" stroke="currentColor" stroke-width="1.6"/>
@@ -160,7 +160,7 @@
           <span class="token-label">BRIDGE</span>
           <span class="token-badge" id="count-bridge">2</span>
         </div>
-        <div class="dock-token" data-tool="doubleTrack" title="Double-Track Kit (Drag onto a track segment for 2-way passing &amp; overtaking)">
+        <div class="dock-token" data-tool="doubleTrack" title="Double-Track Kit (Drag onto a busy corridor so fast Express trains overtake slow Freight trains)">
           <span class="token-icon">
             <svg viewBox="0 0 28 20" width="24" height="18">
               <line x1="3" y1="7" x2="25" y2="7" stroke="currentColor" stroke-width="2.2"/>
@@ -220,11 +220,11 @@
           </div>
           <div class="summary-stat">
             <span class="summary-num" id="final-goods">0</span>
-            <span class="summary-label">Goods Supplied</span>
+            <span class="summary-label">Crates Delivered</span>
           </div>
           <div class="summary-stat">
             <span class="summary-num" id="final-grown">0</span>
-            <span class="summary-label">Towns Grown</span>
+            <span class="summary-label">Freight Bonuses</span>
           </div>
         </div>
         <div class="gameover-best-row">
@@ -244,12 +244,12 @@
     <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <div class="modal-card help-card">
         <div class="modal-eyebrow">FIELD MANUAL</div>
-        <h2 id="help-title">Mini Rail Controls &amp; Supply Chain</h2>
+        <h2 id="help-title">Mini Rail Field Manual</h2>
         <ul class="help-list">
-          <li><strong>One-Stroke &amp; Pull-Out Lines:</strong> Drag across stations in one continuous stroke to connect them. Pull a line&rsquo;s T-bar end backward to shorten it, or pull an interior station outward to bypass or reroute it. Right-click or long-press a line pill (or tap <strong>&times;</strong>) to clear a route.</li>
-          <li><strong>Passenger vs. Freight:</strong> <strong>Passenger</strong> bullet trains carry Commuters (Towns &harr; Cities) and color-coded Intercity Tickets. <strong>Freight</strong> dark-framed hoppers haul Raw Materials (Forest/Mine &rarr; Factory) and Goods (Factory &rarr; Hamlet/Town) to grow Cities.</li>
-          <li><strong>Airports &amp; Landmarks:</strong> Connect <strong>Airports</strong> (<code>LIN</code>, <code>MXP</code>, <code>BGY</code>) for airplane travelers, periodic arriving flight waves, and <strong>+3 Air Cargo</strong> freight exports. Iconic <strong>Landmarks</strong> (Duomo, San Siro, Fiera, Politecnico) draw matching riders and trigger periodic event waves.</li>
-          <li><strong>Rivers, Mountains &amp; Hills:</strong> Bridges auto-span rivers/lakes and <strong>Tunnels</strong> auto-bore through <strong>Mountains</strong> (reclaimed when tracks are removed). Drag or tap-to-place <strong>Tunnel</strong>, <strong>Double-Track</strong>, <strong>+Carriage</strong>, or <strong>Interchange</strong>. Long-press a train or track on touch devices to reclaim/remove.</li>
+          <li><strong>One-Stroke &amp; Pull-Out Lines:</strong> Drag across stations in one continuous stroke to connect them. Pull a line&rsquo;s T-bar end backward to shorten it, or pull an interior station outward to bypass or reroute it. Right-click or long-press a color swatch (or tap <strong>&times;</strong>) to clear a route.</li>
+          <li><strong>Mini Metro Shapes:</strong> Passengers travel to stations matching their geometric shape (circle, triangle, square, rare landmarks, and Airport crosses). Connect diverse shapes and build transfer hubs across lines.</li>
+          <li><strong>Factories &amp; Shape-Coded Freight:</strong> Factories produce shape-coded crates that must reach matching stations&mdash;and overflow if neglected! Delivering crates earns <strong>+2 pts</strong> (<strong>+3</strong> at Airports <code>LIN</code>, <code>MXP</code>, <code>BGY</code>) and unlocks a free bonus upgrade every <strong>8 crates</strong>.</li>
+          <li><strong>Shared-Track Overtaking &amp; Terrain:</strong> Run fast <strong>Express</strong> and slower <strong>Freight</strong> trains on the same line, and upgrade busy corridors to <strong>Double-Track</strong> so Express trains overtake Freight trains. Bridges auto-span rivers/lakes and <strong>Tunnels</strong> auto-bore through mountains.</li>
           <li><strong>Camera &amp; Shortcuts:</strong> Scroll or two-finger pinch to zoom (<code>0.45&times;&ndash;2.5&times;</code>). Drag empty paper or two-finger drag to pan. Press <strong>F</strong>/<strong>0</strong> to fit map, <strong>N</strong> for Night Mode, <strong>M</strong> to mute, <strong>Space</strong> to pause.</li>
         </ul>
         <div class="help-seed-row">
@@ -280,7 +280,7 @@
             </span>
             <div class="map-selector-titles">
               <h1 id="map-selector-title">MINI RAIL</h1>
-              <p class="map-selector-tagline">Regional Rail &amp; Metro Network Builder</p>
+              <p class="map-selector-tagline">Minimalist Transit &amp; Shared-Track Freight Builder</p>
             </div>
           </div>
         </div>
@@ -289,38 +289,74 @@
           <button id="map-card-milano" class="map-card" type="button" data-map="milano">
             <div class="map-card-preview" aria-hidden="true">
               <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice">
-                <!-- Northern Prealps rim -->
-                <polygon points="34,14 54,1 78,15 56,19" class="svg-mtn" />
-                <polygon points="96,13 122,0 148,14 120,18" class="svg-mtn" />
-                <polygon points="188,16 212,2 234,17 208,21" class="svg-mtn" />
-                <!-- Lago Maggiore (NW) & Lago di Como (NE inverted-Y) -->
-                <polygon points="22,-2 33,-2 31,12 27,23 21,15" class="svg-lake" />
-                <polygon points="170,-2 179,-2 178,10 189,22 184,23 173,13 163,23 159,20 169,9" class="svg-lake" />
-                <!-- Curved Ticino & Adda rivers -->
-                <path d="M 27,21 C 36,44 50,74 86,124" fill="none" class="svg-river" stroke-width="5.2" stroke-linecap="round" />
-                <path d="M 186,21 C 192,46 194,78 205,124" fill="none" class="svg-river" stroke-width="5.0" stroke-linecap="round" />
-                <!-- Idroscalo beside LIN -->
-                <ellipse cx="173" cy="70" rx="3.2" ry="7.8" transform="rotate(-9 173 70)" class="svg-lake" />
-                <!-- Scenic canals: Lambro, Naviglio Grande, Pavese, Martesana & Darsena -->
-                <path d="M 146,12 C 152,38 156,74 172,124" fill="none" class="svg-canal" stroke-width="2.1" stroke-linecap="round" />
-                <path d="M 46,62 Q 72,76 108,77" fill="none" class="svg-canal" stroke-width="2.1" stroke-linecap="round" />
-                <path d="M 108,77 Q 104,100 96,124" fill="none" class="svg-canal" stroke-width="1.9" stroke-linecap="round" />
-                <path d="M 190,44 Q 162,47 134,54" fill="none" class="svg-canal" stroke-width="1.9" stroke-linecap="round" />
-                <circle cx="108" cy="77" r="2.9" class="svg-canal-fill" />
-                <!-- Passante & ATM Metro Lines M1-M5 -->
-                <path d="M 20,44 L 74,56 L 120,62 L 163,70" fill="none" stroke="#0097A7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />
-                <path d="M 62,46 L 98,64 L 122,64 L 148,46" fill="none" stroke="#E2231A" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M 90,98 L 108,77 L 130,48 L 154,36" fill="none" stroke="#00843D" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M 118,22 L 120,64 L 140,96" fill="none" stroke="#F2A900" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M 78,74 L 120,68 L 163,70" fill="none" stroke="#0033A0" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M 78,58 L 106,52 L 130,48" fill="none" stroke="#A77BCA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-                <!-- Stations & Airports (MXP, LIN, BGY) -->
-                <circle cx="120" cy="64" r="3.9" class="svg-node" />
-                <circle cx="130" cy="48" r="3.8" class="svg-node" />
-                <circle cx="106" cy="52" r="3.1" class="svg-node" />
-                <circle cx="20" cy="44" r="4.2" class="svg-airport" />
-                <circle cx="163" cy="70" r="4.2" class="svg-airport" />
-                <circle cx="220" cy="52" r="4.2" class="svg-airport" />
+                <!-- Faceted Geometric Northern Alps -->
+                <g class="svg-alps">
+                  <polygon points="46,20 66,3 66,20" class="svg-mtn-light" />
+                  <polygon points="66,3 88,20 66,20" class="svg-mtn-dark" />
+                  <polygon points="59,9 66,3 73,9 66,11" class="svg-mtn-snow" />
+                  <polygon points="80,21 104,1 104,21" class="svg-mtn-light" />
+                  <polygon points="104,1 128,21 104,21" class="svg-mtn-dark" />
+                  <polygon points="96,8 104,1 112,8 104,10" class="svg-mtn-snow" />
+                  <polygon points="118,20 136,5 136,20" class="svg-mtn-light" />
+                  <polygon points="136,5 154,20 136,20" class="svg-mtn-dark" />
+                  <polygon points="130,10 136,5 142,10 136,12" class="svg-mtn-snow" />
+                  <polygon points="192,21 214,3 214,21" class="svg-mtn-light" />
+                  <polygon points="214,3 238,21 214,21" class="svg-mtn-dark" />
+                  <polygon points="206,10 214,3 222,10 214,12" class="svg-mtn-snow" />
+                </g>
+
+                <!-- Octilinear Canals (Pass 1: Shoreline Outline) -->
+                <path d="M 146,18 L 146,56 L 160,70 L 160,104 L 174,118 L 174,124" fill="none" class="svg-canal-outline" stroke-width="3.2" stroke-linejoin="bevel" />
+                <path d="M 46,66 L 62,66 L 78,82 L 106,82" fill="none" class="svg-canal-outline" stroke-width="3.2" stroke-linejoin="bevel" />
+                <path d="M 106,82 L 106,102 L 92,116 L 92,124" fill="none" class="svg-canal-outline" stroke-width="3.0" stroke-linejoin="bevel" />
+                <path d="M 184,44 L 154,44 L 144,54 L 128,54" fill="none" class="svg-canal-outline" stroke-width="3.0" stroke-linejoin="bevel" />
+                <!-- Octilinear Canals (Pass 2: Inner Fill) -->
+                <path d="M 146,18 L 146,56 L 160,70 L 160,104 L 174,118 L 174,124" fill="none" class="svg-canal-fill" stroke-width="1.6" stroke-linejoin="bevel" />
+                <path d="M 46,66 L 62,66 L 78,82 L 106,82" fill="none" class="svg-canal-fill" stroke-width="1.6" stroke-linejoin="bevel" />
+                <path d="M 106,82 L 106,102 L 92,116 L 92,124" fill="none" class="svg-canal-fill" stroke-width="1.5" stroke-linejoin="bevel" />
+                <path d="M 184,44 L 154,44 L 144,54 L 128,54" fill="none" class="svg-canal-fill" stroke-width="1.5" stroke-linejoin="bevel" />
+
+                <!-- Unified Octilinear Lakes & Rivers (Pass 1: Shoreline Outline) -->
+                <polygon points="20,-2 32,-2 32,16 26,22 20,16" class="svg-lake-outline" stroke-linejoin="bevel" />
+                <polygon points="168,-2 178,-2 178,10 188,20 184,24 173,13 162,24 158,20 168,10" class="svg-lake-outline" stroke-linejoin="bevel" />
+                <polygon points="170,63 174,63 176,65 176,77 174,79 170,79 168,77 168,65" class="svg-lake-outline" stroke-linejoin="bevel" />
+                <path d="M 26,20 L 26,38 L 46,58 L 46,74 L 78,106 L 78,124" fill="none" class="svg-river-outline" stroke-width="7.6" stroke-linejoin="bevel" />
+                <path d="M 184,22 L 184,48 L 198,62 L 198,92 L 214,108 L 214,124" fill="none" class="svg-river-outline" stroke-width="7.4" stroke-linejoin="bevel" />
+
+                <!-- Unified Octilinear Lakes & Rivers (Pass 2: Seamless Light-Blue Fill) -->
+                <polygon points="20,-2 32,-2 32,16 26,22 20,16" class="svg-lake-fill" />
+                <polygon points="168,-2 178,-2 178,10 188,20 184,24 173,13 162,24 158,20 168,10" class="svg-lake-fill" />
+                <polygon points="170,63 174,63 176,65 176,77 174,79 170,79 168,77 168,65" class="svg-lake-fill" />
+                <path d="M 26,20 L 26,38 L 46,58 L 46,74 L 78,106 L 78,124" fill="none" class="svg-river-fill" stroke-width="5.0" stroke-linejoin="bevel" />
+                <path d="M 184,22 L 184,48 L 198,62 L 198,92 L 214,108 L 214,124" fill="none" class="svg-river-fill" stroke-width="4.8" stroke-linejoin="bevel" />
+
+                <!-- Minimalist Color-Only Octilinear Transit Lines -->
+                <path d="M 18,46 L 60,46 L 76,62 L 162,62" fill="none" stroke="#0097A7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" />
+                <path d="M 64,46 L 82,64 L 120,64 L 140,44" fill="none" stroke="#E2231A" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 86,98 L 106,78 L 106,64 L 126,44 L 154,44" fill="none" stroke="#00843D" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 120,24 L 120,76 L 140,96" fill="none" stroke="#F2A900" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 76,76 L 108,76 L 120,64 L 162,64" fill="none" stroke="#0033A0" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 78,50 L 96,50 L 106,40 L 130,40" fill="none" stroke="#A77BCA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+
+                <!-- Mini Metro Shape Stations (Pentagon, Square, Circle, Triangle, Airport Crosses) -->
+                <polygon points="120,59.4 124.4,62.6 122.7,67.7 117.3,67.7 115.6,62.6" class="svg-node" />
+                <rect x="122.5" y="40.5" width="7" height="7" class="svg-node" />
+                <circle cx="106" cy="40" r="3.6" class="svg-node" />
+                <polygon points="92,59.8 96,67 88,67" class="svg-node" />
+                <circle cx="106" cy="78" r="3.4" class="svg-node" />
+                <!-- Airport Crosses (MXP, LIN, BGY) -->
+                <g class="svg-airport-node">
+                  <circle cx="18" cy="46" r="4.8" class="svg-airport" />
+                  <path d="M 15.6,46 L 20.4,46 M 18,43.6 L 18,48.4" class="svg-airport-cross" />
+                </g>
+                <g class="svg-airport-node">
+                  <circle cx="162" cy="63" r="4.8" class="svg-airport" />
+                  <path d="M 159.6,63 L 164.4,63 M 162,60.6 L 162,65.4" class="svg-airport-cross" />
+                </g>
+                <g class="svg-airport-node">
+                  <circle cx="220" cy="50" r="4.8" class="svg-airport" />
+                  <path d="M 217.6,50 L 222.4,50 M 220,47.6 L 220,52.4" class="svg-airport-cross" />
+                </g>
               </svg>
             </div>
             <div class="map-card-body">
@@ -328,7 +364,7 @@
                 <h2 class="map-card-title">Milano</h2>
                 <span class="map-card-badge">LIN &middot; MXP &middot; BGY</span>
               </div>
-              <p class="map-card-sub">Metro &middot; Passante &middot; 3 Airports</p>
+              <p class="map-card-sub">Shapes &middot; Freight &middot; 3 Airports</p>
               <div class="map-card-footer">
                 <span class="map-line-swatches" aria-hidden="true">
                   <i style="background:#E2231A"></i>

@@ -100,15 +100,13 @@ function buildCorridorContext(state, aId, bId) {
 
 export function getStationKindLabel(st) {
   if (!st) return 'Station';
-  if (st.kind === 'airport') return st.airportCode ? `Airport (${st.airportCode})` : 'Airport';
-  if (st.kind === 'venue') return CONFIG.VENUE_META?.[st.venueKind]?.label || 'Venue';
-  if (st.kind === 'settlement') {
-    const tier = st.tier || (st.subtype === 'city' ? 3 : st.subtype === 'town' ? 2 : 1);
-    return CONFIG.SETTLEMENT_TIERS?.[tier]?.name || 'Settlement';
-  }
   if (st.kind === 'factory') return 'Factory';
-  if (st.kind === 'resource') return st.subtype === 'mine' ? 'Mine' : 'Forest';
-  return st.subtype || st.kind || 'Station';
+  if (st.airportCode) return `Airport (${st.airportCode})`;
+  if (st.venueKind) return CONFIG.VENUE_META?.[st.venueKind]?.label || 'Venue';
+  if (st.shape) {
+    return `${st.shape[0].toUpperCase()}${st.shape.slice(1)} Station`;
+  }
+  return 'Station';
 }
 
 function updateBestScore(state) {
@@ -119,15 +117,13 @@ function updateBestScore(state) {
 }
 
 function createToken(state, kind, extra = {}) {
-  const service = kind === 'raw' || kind === 'goods' ? 'freight' : 'express';
+  const resolvedKind = kind === 'crate' ? 'crate' : 'passenger';
+  const service = resolvedKind === 'crate' ? 'freight' : 'express';
   return {
     id: state.nextTokenId++,
-    kind,
+    kind: resolvedKind,
     service,
-    targetCityId: extra.targetCityId ?? null,
-    targetVenueKind: extra.targetVenueKind ?? null,
-    cityCode: extra.cityCode ?? null,
-    crestColor: extra.crestColor ?? null,
+    targetShape: extra.targetShape ?? null,
     spawnedAt: state.simTime || 0,
   };
 }
@@ -135,28 +131,42 @@ function createToken(state, kind, extra = {}) {
 export function initStarterLine(state) {
   const starterIds = state.onboarding?.starterIds;
   if (!starterIds) return;
-  const { townId, cityId } = starterIds;
-  const townSt = state.stationById.get(townId);
-  const citySt = state.stationById.get(cityId);
-  if (!townSt || !citySt) return;
+  const { circleId = 1, triangleId = 2, squareId = 3 } = starterIds;
+  const circleSt = state.stationById.get(circleId);
+  const squareSt = state.stationById.get(squareId);
+  const triangleSt = state.stationById.get(triangleId);
+  if (!circleSt || !squareSt) return;
 
   const line = state.lines[0];
   if (!line || line.stations.length > 0) return;
 
-  const check = canAddCorridorForLine(state, townId, cityId);
+  const check = canAddCorridorForLine(state, circleId, squareId);
   if (!check.ok) return;
 
-  line.stations = [townId, cityId];
+  line.stations = [circleId, squareId];
   line.isLoop = false;
-  activateCorridorForLine(state, line, townId, cityId);
+  activateCorridorForLine(state, line, circleId, squareId);
 
   if (state.inventory.express > 0) {
-    deployTrainOnLine(state, 'express', 0, townId);
+    deployTrainOnLine(state, 'express', 0, circleId);
   }
 
-  // Seed initial passengers so trains board and move immediately on load
-  townSt.queue.push(createToken(state, 'commuter'), createToken(state, 'commuter'));
-  citySt.queue.push(createToken(state, 'local'));
+  // Seed initial shape-coded passengers so starter trains immediately board and run
+  const circleShape = circleSt.shape || 'circle';
+  const squareShape = squareSt.shape || 'square';
+  circleSt.queue.push(
+    createToken(state, 'passenger', { targetShape: squareShape }),
+    createToken(state, 'passenger', { targetShape: squareShape })
+  );
+  squareSt.queue.push(
+    createToken(state, 'passenger', { targetShape: circleShape })
+  );
+  if (triangleSt) {
+    triangleSt.queue.push(
+      createToken(state, 'passenger', { targetShape: circleShape }),
+      createToken(state, 'passenger', { targetShape: squareShape })
+    );
+  }
 }
 
 export function getOrCreateCorridor(state, id1, id2) {
@@ -329,7 +339,7 @@ function deactivateLineEdge(state, line, id1, id2) {
 
 function checkFreightOnboarding(state, stationId) {
   const st = state.stationById.get(stationId);
-  if (st && (st.kind === 'resource' || st.kind === 'factory')) {
+  if (st && st.kind === 'factory') {
     if (state.onboarding) state.onboarding.freightLineBuilt = true;
   }
 }
@@ -352,8 +362,8 @@ export function extendOrStartLine(state, lineId, fromId, toId) {
     const fromSt = state.stationById.get(fromId);
     const toSt = state.stationById.get(toId);
     const isFreightPair =
-      (fromSt && (fromSt.kind === 'resource' || fromSt.kind === 'factory')) ||
-      (toSt && (toSt.kind === 'resource' || toSt.kind === 'factory'));
+      (fromSt && fromSt.kind === 'factory') ||
+      (toSt && toSt.kind === 'factory');
     if (isFreightPair && state.onboarding) {
       state.onboarding.freightLineBuilt = true;
     }
@@ -1352,29 +1362,8 @@ function getTrainCapacity(train) {
 
 export function tokenMatchesStation(tok, st, forRouting = false) {
   if (!tok || !st) return false;
-  switch (tok.kind) {
-    case 'commuter':
-      return st.kind === 'settlement' && st.tier === 3;
-    case 'local':
-      return st.kind === 'settlement' && st.tier < 3;
-    case 'intercity':
-      return st.kind === 'settlement' && st.id === tok.targetCityId;
-    case 'airport':
-      return st.kind === 'airport';
-    case 'venue':
-      return (
-        st.kind === 'venue' &&
-        Boolean(tok.targetVenueKind) &&
-        st.venueKind === tok.targetVenueKind
-      );
-    case 'raw':
-      if (st.kind !== 'factory') return false;
-      return forRouting ? true : st.inputBuffer < CONFIG.FACTORY_INPUT_MAX;
-    case 'goods':
-      return st.kind === 'settlement' || st.kind === 'airport';
-    default:
-      return false;
-  }
+  if (st.kind === 'factory') return false;
+  return Boolean(st.shape && tok.targetShape && st.shape === tok.targetShape);
 }
 
 function lineHasMatchingStation(state, lineId, tok) {
@@ -1449,19 +1438,9 @@ function findBfsFirstLines(state, startStationId, tok, serviceType) {
   if (matchedAtBestDist.length === 0) return new Set();
 
   let chosenTargets = matchedAtBestDist;
-  if (tok.kind === 'raw') {
-    const withSpace = matchedAtBestDist.filter((st) => st.inputBuffer < CONFIG.FACTORY_INPUT_MAX);
-    if (withSpace.length > 0) chosenTargets = withSpace;
-  } else if (tok.kind === 'goods') {
-    const growingTowns = matchedAtBestDist.filter(
-      (st) => st.kind === 'settlement' && st.tier < 3
-    );
-    if (growingTowns.length > 0) {
-      chosenTargets = growingTowns;
-    } else {
-      const airports = matchedAtBestDist.filter((st) => st.kind === 'airport');
-      if (airports.length > 0) chosenTargets = airports;
-    }
+  if (tok.kind === 'crate') {
+    const airports = matchedAtBestDist.filter((st) => Boolean(st.airportCode));
+    if (airports.length > 0) chosenTargets = airports;
   }
 
   const winningLines = new Set();
@@ -1472,86 +1451,54 @@ function findBfsFirstLines(state, startStationId, tok, serviceType) {
   return winningLines;
 }
 
-function assignUniqueCityIdentity(state, st) {
-  const usedCodes = new Set();
-  const usedColors = new Set();
-  for (const s of state.stations) {
-    if (s.id === st.id) continue;
-    if (s.cityCode) usedCodes.add(s.cityCode);
-    if (s.crestColor) usedColors.add(s.crestColor);
-  }
-
-  if (!st.cityCode) {
-    const entry = CONFIG.SETTLEMENT_NAMES.find(([name]) => name === st.name);
-    let code = entry ? entry[1] : st.name.slice(0, 2).toUpperCase();
-    if (usedCodes.has(code)) {
-      const alt = `${st.name[0]}${st.name[st.name.length - 1]}`.toUpperCase();
-      code = usedCodes.has(alt) ? `C${st.id}` : alt;
+function pickTargetShape(state, excludeShape = null, preferRare = false) {
+  const uniqueShapes = [];
+  const seen = new Set();
+  for (const st of state.stations) {
+    if (st.kind === 'factory' || !st.shape) continue;
+    if (excludeShape && st.shape === excludeShape) continue;
+    if (!seen.has(st.shape)) {
+      seen.add(st.shape);
+      uniqueShapes.push(st.shape);
     }
-    st.cityCode = code;
   }
+  if (uniqueShapes.length === 0) return null;
+  if (uniqueShapes.length === 1) return uniqueShapes[0];
 
-  if (!st.crestColor) {
-    const freeColor = CONFIG.CITY_CREST_PALETTE.find((c) => !usedColors.has(c));
-    st.crestColor =
-      freeColor ||
-      CONFIG.CITY_CREST_PALETTE[(state.citiesGrown + st.id) % CONFIG.CITY_CREST_PALETTE.length];
+  const coreSet = new Set(CONFIG.CORE_SHAPES || ['circle', 'triangle', 'square']);
+  let totalWeight = 0;
+  const weights = uniqueShapes.map((shape) => {
+    const isCore = coreSet.has(shape);
+    const w = preferRare ? (isCore ? 1.0 : 1.15) : (isCore ? 1.35 : 0.85);
+    totalWeight += w;
+    return w;
+  });
+
+  let roll = state.rng() * totalWeight;
+  for (let i = 0; i < uniqueShapes.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return uniqueShapes[i];
   }
-}
-
-function handleSettlementGoodsDelivery(state, st, hooks) {
-  st.goodsProgress = (st.goodsProgress || 0) + 1;
-  if (st.tier < 3 && st.goodsTarget && st.goodsProgress >= st.goodsTarget) {
-    st.goodsProgress -= st.goodsTarget;
-    st.tier += 1;
-    const tierSpec = CONFIG.SETTLEMENT_TIERS[st.tier];
-    st.subtype = tierSpec.subtype;
-    st.capacity = tierSpec.capacity;
-    st.goodsTarget = tierSpec.goodsTarget;
-    st.pulse = 1.2;
-    state.citiesGrown += 1;
-
-    if (st.tier === 3) {
-      assignUniqueCityIdentity(state, st);
-    }
-
-    const bonusPool = [
-      { key: 'doubleTrack', label: 'DOUBLE-TRACK' },
-      { key: 'tunnel', label: 'TUNNEL' },
-      { key: 'bridge', label: 'BRIDGE' },
-      { key: 'car', label: 'CARRIAGE' },
-    ];
-    const bonus = bonusPool[(state.citiesGrown - 1) % bonusPool.length];
-    state.inventory[bonus.key] = (state.inventory[bonus.key] || 0) + 1;
-
-    hooks?.onCityGrow?.(st);
-    spawnFloatingToast(
-      state,
-      st.x,
-      st.y - 14,
-      `${st.name} grew into a ${st.tier === 3 ? 'City' : 'Town'}! +1 ${bonus.label}`,
-      '#2F855A'
-    );
-  }
+  return uniqueShapes[uniqueShapes.length - 1];
 }
 
 function getTokenAccentColor(state, tok) {
   if (!tok) return '#232629';
-  if (tok.crestColor) return tok.crestColor;
-  if (tok.kind === 'airport') {
+  if (tok.kind === 'crate' || tok.service === 'freight') {
+    return '#C05621';
+  }
+  if (tok.targetShape === 'cross') {
     return getThemePalette(state).airportAccent || '#0284C7';
   }
-  if (tok.kind === 'venue') {
-    const meta = CONFIG.VENUE_META?.[tok.targetVenueKind];
-    if (meta) {
-      return state.theme === 'night' ? meta.colorNight : meta.colorDay;
-    }
-  }
-  if (tok.service === 'freight') {
-    return tok.kind === 'goods' ? '#2B6CB0' : '#C05621';
-  }
-  return '#232629';
+  return getThemePalette(state).ink || '#232629';
 }
+
+const FREIGHT_MILESTONE_REWARDS = [
+  { key: 'doubleTrack', label: 'DOUBLE-TRACK' },
+  { key: 'car', label: 'CARRIAGE' },
+  { key: 'freight', label: 'FREIGHT TRAIN' },
+  { key: 'interchange', label: 'INTERCHANGE' },
+];
 
 function handleStationExchange(state, train, station, hooks) {
   let didActivity = false;
@@ -1566,29 +1513,50 @@ function handleStationExchange(state, train, station, hooks) {
       didActivity = true;
       scoredDelivery = true;
 
-      if (tok.kind === 'raw') {
-        station.inputBuffer = (station.inputBuffer || 0) + 1;
-        state.deliveriesTotal += 1;
+      if (tok.kind === 'crate') {
+        const isAirport = Boolean(station.airportCode);
+        const bonus = isAirport
+          ? (CONFIG.AIRPORT_GOODS_SCORE ?? 3)
+          : (CONFIG.FREIGHT_GOODS_SCORE ?? 2);
+        const crateColor = '#C05621';
+        const toastColor = isAirport
+          ? (getThemePalette(state).airportAccent || '#0284C7')
+          : crateColor;
+
+        state.deliveriesTotal += bonus;
         state.deliveriesCargo += 1;
-        spawnTokenHop(state, train.x, train.y, station.x, station.y, 'raw', '#C05621');
-        hooks?.onDelivery?.('raw');
-      } else if (tok.kind === 'goods') {
-        if (station.kind === 'airport') {
-          const bonus = CONFIG.AIRPORT_GOODS_SCORE ?? 3;
-          const accent = getThemePalette(state).airportAccent || '#0284C7';
-          state.deliveriesTotal += bonus;
-          state.deliveriesCargo += 1;
-          state.deliveriesGoods += 1;
-          spawnTokenHop(state, train.x, train.y, station.x, station.y, 'goods', accent);
-          spawnFloatingToast(state, station.x, station.y - 14, `+${bonus} Air Cargo!`, accent);
-          hooks?.onDelivery?.('goods');
-        } else {
-          state.deliveriesTotal += 2;
-          state.deliveriesCargo += 1;
-          state.deliveriesGoods += 1;
-          spawnTokenHop(state, train.x, train.y, station.x, station.y, 'goods', '#2B6CB0');
-          handleSettlementGoodsDelivery(state, station, hooks);
-          hooks?.onDelivery?.('goods');
+        state.deliveriesGoods += 1;
+        station.overflowTimer = Math.max(0, (station.overflowTimer || 0) - 4.0);
+        station.pulse = Math.max(station.pulse || 0, 0.5);
+
+        spawnTokenHop(state, train.x, train.y, station.x, station.y, 'crate', crateColor);
+        spawnFloatingToast(
+          state,
+          station.x,
+          station.y - 14,
+          isAirport ? `+${bonus} Air Freight!` : `+${bonus} Freight!`,
+          toastColor
+        );
+        hooks?.onDelivery?.('crate');
+
+        state.freightMilestoneProgress = (state.freightMilestoneProgress || 0) + 1;
+        const target = CONFIG.FREIGHT_UPGRADE_TARGET ?? 8;
+        if (state.freightMilestoneProgress >= target) {
+          state.freightMilestoneProgress -= target;
+          state.freightMilestonesEarned = (state.freightMilestonesEarned || 0) + 1;
+          const reward =
+            FREIGHT_MILESTONE_REWARDS[
+              (state.freightMilestonesEarned - 1) % FREIGHT_MILESTONE_REWARDS.length
+            ];
+          state.inventory[reward.key] = (state.inventory[reward.key] || 0) + 1;
+          spawnFloatingToast(
+            state,
+            station.x,
+            station.y - 30,
+            `Freight Milestone! +1 ${reward.label}`,
+            '#2F855A'
+          );
+          hooks?.onCityGrow?.(station);
         }
       } else {
         state.deliveriesTotal += 1;
@@ -1599,16 +1567,14 @@ function handleStationExchange(state, train, station, hooks) {
           train.y,
           station.x,
           station.y,
-          tok.kind,
+          'passenger',
           getTokenAccentColor(state, tok)
         );
-        hooks?.onDelivery?.(tok.kind);
+        hooks?.onDelivery?.('passenger');
       }
     } else if (!lineHasMatchingStation(state, train.lineId, tok)) {
-      // Needs transfer at this interchange if another active line can carry it
-      const canTransferHere =
-        tok.service !== 'express' ||
-        (station.kind !== 'factory' && station.kind !== 'resource');
+      // Express passengers never transfer onto a factory; freight crates can transfer at any shared station
+      const canTransferHere = tok.service !== 'express' || station.kind !== 'factory';
       if (canTransferHere) {
         const nextLines = findBfsFirstLines(state, station.id, tok, tok.service);
         const hasOtherLine = Array.from(nextLines).some((lid) => lid !== train.lineId);
@@ -1625,7 +1591,7 @@ function handleStationExchange(state, train, station, hooks) {
     updateBestScore(state);
   }
 
-  // 2. Board waiting passengers/cargo matching this train's service & BFS route
+  // 2. Board waiting passengers/crates matching this train's service & BFS route
   const cap = getTrainCapacity(train);
   if (train.cargo.length < cap && station.queue.length > 0 && line && line.stations.length >= 2) {
     for (let i = 0; i < station.queue.length && train.cargo.length < cap; ) {
@@ -1669,7 +1635,7 @@ export function continueEndlessMode(state) {
 
 function updateNeedsFreightCues(state) {
   for (const st of state.stations) {
-    if (st.kind !== 'resource' && st.kind !== 'factory') {
+    if (st.kind !== 'factory') {
       st.needsFreightCue = false;
       continue;
     }
@@ -1678,9 +1644,7 @@ function updateNeedsFreightCues(state) {
       st.needsFreightCue = false;
       continue;
     }
-    const hasWaiting =
-      (st.inputBuffer || 0) > 0 ||
-      st.queue.some((tok) => tok.kind === 'raw' || tok.kind === 'goods');
+    const hasWaiting = st.queue.some((tok) => tok.kind === 'crate' || tok.service === 'freight');
     if (!hasWaiting) {
       st.needsFreightCue = false;
       continue;
@@ -1692,53 +1656,6 @@ function updateNeedsFreightCues(state) {
     });
     st.needsFreightCue = !hasFreightTrain;
   }
-}
-
-function createArrivingAirportRider(state, activeCities, activeTowns, activeVenues) {
-  const options = [];
-  if (activeCities.length > 0) options.push('commuter', 'intercity');
-  if (activeTowns.length > 0) options.push('local');
-  if (activeVenues.length > 0) options.push('venue');
-  if (options.length === 0) return createToken(state, 'commuter');
-
-  const pick = options[Math.floor(state.rng() * options.length)];
-  if (pick === 'intercity') {
-    const targetCity = activeCities[Math.floor(state.rng() * activeCities.length)];
-    return createToken(state, 'intercity', {
-      targetCityId: targetCity.id,
-      cityCode: targetCity.cityCode,
-      crestColor: targetCity.crestColor,
-    });
-  }
-  if (pick === 'venue') {
-    const targetVenue = activeVenues[Math.floor(state.rng() * activeVenues.length)];
-    return createToken(state, 'venue', {
-      targetVenueKind: targetVenue.venueKind || targetVenue.subtype,
-    });
-  }
-  return createToken(state, pick);
-}
-
-function createVenueExitingRider(state, activeCities, activeTowns, activeAirports) {
-  const roll = state.rng();
-  if (activeAirports.length > 0 && roll < 0.14) {
-    return createToken(state, 'airport');
-  }
-  if (activeTowns.length > 0 && roll < 0.48) {
-    return createToken(state, 'local');
-  }
-  if (activeCities.length > 0 && state.rng() < 0.45) {
-    const targetCity = activeCities[Math.floor(state.rng() * activeCities.length)];
-    return createToken(state, 'intercity', {
-      targetCityId: targetCity.id,
-      cityCode: targetCity.cityCode,
-      crestColor: targetCity.crestColor,
-    });
-  }
-  if (activeCities.length > 0) {
-    return createToken(state, 'commuter');
-  }
-  return createToken(state, activeTowns.length > 0 ? 'local' : 'commuter');
 }
 
 function stepDemandAndSpawns(state, simDt, hooks) {
@@ -1754,9 +1671,10 @@ function stepDemandAndSpawns(state, simDt, hooks) {
       const spawned = spawnNextStation(state);
       if (spawned) {
         spawned.spawnTimer = Math.max(spawned.spawnTimer || 0, 12.0);
-        if (spawned.kind === 'airport') {
+        if (spawned.airportCode) {
           spawned.flightTimer = 26 + state.rng() * 8;
-        } else if (spawned.kind === 'venue') {
+        }
+        if (spawned.venueKind) {
           spawned.eventTimer = 34 + state.rng() * 12;
         }
         hooks?.onStationSpawn?.(spawned);
@@ -1764,86 +1682,40 @@ function stepDemandAndSpawns(state, simDt, hooks) {
     }
   }
 
-  // Demand generation, factory processing & overflow timers
+  // Demand generation, direct factory crate spawning & overflow timers
   const demandRateMult = 1 + (state.week - 1) * 0.055;
-  const activeAirports = state.stations.filter((s) => s.kind === 'airport');
-  const activeVenues = state.stations.filter((s) => s.kind === 'venue');
-  const activeCities = state.stations.filter((s) => s.kind === 'settlement' && s.tier === 3);
-  const activeTowns = state.stations.filter((s) => s.kind === 'settlement' && s.tier < 3);
 
   for (const st of state.stations) {
-    if (st.kind === 'resource') {
-      if (st.queue.length < st.capacity) {
-        st.spawnTimer -= simDt * demandRateMult;
-        if (st.spawnTimer <= 0) {
-          st.spawnTimer = 14.0 * (0.85 + state.rng() * 0.35);
-          st.queue.push(createToken(state, 'raw'));
-        }
+    if (st.kind === 'factory') {
+      // Subtle ambient factory chimney smoke puffs
+      st.smokeTimer = (st.smokeTimer ?? 0.6) - simDt;
+      if (st.smokeTimer <= 0) {
+        st.smokeTimer = 1.2 + state.rng() * 0.7;
+        spawnPuff(state, st.x + 6, st.y - 16, {
+          startR: 2.5,
+          endR: 9.5,
+          vx: 5 + (state.rng() - 0.5) * 5,
+          vy: -19,
+          life: 0.9,
+          color: 'rgba(130, 125, 118, 0.45)',
+        });
       }
-    } else if (st.kind === 'factory') {
-      if ((st.inputBuffer || 0) > 0 && st.queue.length < st.capacity) {
-        st.processProgress = (st.processProgress || 0) + simDt / CONFIG.FACTORY_PROCESS_TIME;
-        st.smokeTimer = (st.smokeTimer ?? 0) - simDt;
-        if (st.smokeTimer <= 0) {
-          st.smokeTimer = 0.42 + state.rng() * 0.25;
-          spawnPuff(state, st.x + 6, st.y - 16, {
-            startR: 3,
-            endR: 11,
-            vx: 6 + (state.rng() - 0.5) * 6,
-            vy: -22,
-            life: 0.95,
-            color: 'rgba(130, 125, 118, 0.55)',
-          });
-        }
-        if (st.processProgress >= 1) {
-          st.processProgress -= 1;
-          st.inputBuffer = Math.max(0, st.inputBuffer - 1);
-          st.queue.push(createToken(state, 'goods'));
-          st.pulse = Math.max(st.pulse || 0, 0.45);
-        }
-      } else if ((st.inputBuffer || 0) === 0) {
-        st.processProgress = 0;
-      }
-    } else if (st.kind === 'settlement') {
+
+      // Direct shape-coded crate spawning
       st.spawnTimer -= simDt * demandRateMult;
       if (st.spawnTimer <= 0) {
-        const baseInterval = st.tier === 3 ? 13.0 : 14.5;
+        const baseInterval = CONFIG.FACTORY_SPAWN_INTERVAL ?? 13.5;
         st.spawnTimer = baseInterval * (0.85 + state.rng() * 0.35);
-
         if (st.queue.length < st.capacity + 2) {
-          const hasAirport = activeAirports.length >= 1;
-          const hasVenue = activeVenues.length >= 1;
-          const roll = state.rng();
-
-          if (hasAirport && roll < 0.14) {
-            st.queue.push(createToken(state, 'airport'));
-          } else if (hasVenue && roll < (hasAirport ? 0.30 : 0.16)) {
-            const targetVenue = activeVenues[Math.floor(state.rng() * activeVenues.length)];
-            st.queue.push(
-              createToken(state, 'venue', {
-                targetVenueKind: targetVenue.venueKind || targetVenue.subtype,
-              })
-            );
-          } else if (st.tier < 3) {
-            st.queue.push(createToken(state, 'commuter'));
-          } else {
-            const otherCities = activeCities.filter((s) => s.id !== st.id);
-            if (otherCities.length >= 1 && state.rng() < 0.5) {
-              const targetCity = otherCities[Math.floor(state.rng() * otherCities.length)];
-              st.queue.push(
-                createToken(state, 'intercity', {
-                  targetCityId: targetCity.id,
-                  cityCode: targetCity.cityCode,
-                  crestColor: targetCity.crestColor,
-                })
-              );
-            } else {
-              st.queue.push(createToken(state, 'local'));
-            }
+          const targetShape = pickTargetShape(state, null, true);
+          if (targetShape) {
+            st.queue.push(createToken(state, 'crate', { targetShape }));
+            st.pulse = Math.max(st.pulse || 0, 0.35);
           }
         }
       }
-    } else if (st.kind === 'airport') {
+    } else if (st.airportCode) {
+      // Airports receive gentle flight arrival bursts of shape-coded passengers
       if (typeof st.flightTimer !== 'number') {
         st.flightTimer = CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 38.0;
       }
@@ -1852,9 +1724,10 @@ function stepDemandAndSpawns(state, simDt, hooks) {
         st.flightTimer = (CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 38.0) * (0.85 + state.rng() * 0.3);
         for (let k = 0; k < 2; k++) {
           if (st.queue.length >= st.capacity + 2) break;
-          st.queue.push(
-            createArrivingAirportRider(state, activeCities, activeTowns, activeVenues)
-          );
+          const targetShape = pickTargetShape(state, st.shape, false);
+          if (targetShape) {
+            st.queue.push(createToken(state, 'passenger', { targetShape }));
+          }
         }
         const accent = getThemePalette(state).airportAccent || '#0284C7';
         const code = st.airportCode || 'LIN';
@@ -1863,14 +1736,16 @@ function stepDemandAndSpawns(state, simDt, hooks) {
         spawnFloatingToast(state, st.x, st.y - 18, `Flight Landed · ${code}`, accent);
         hooks?.onAirportFlight?.(st);
       }
-    } else if (st.kind === 'venue') {
+    } else if (st.venueKind) {
+      // Venues spawn ambient passengers plus periodic gentle event bursts
       st.spawnTimer -= simDt * demandRateMult;
       if (st.spawnTimer <= 0) {
         st.spawnTimer = (CONFIG.VENUE_AMBIENT_INTERVAL ?? 20.0) * (0.85 + state.rng() * 0.35);
         if (st.queue.length < st.capacity + 2) {
-          st.queue.push(
-            createVenueExitingRider(state, activeCities, activeTowns, activeAirports)
-          );
+          const targetShape = pickTargetShape(state, st.shape, false);
+          if (targetShape) {
+            st.queue.push(createToken(state, 'passenger', { targetShape }));
+          }
         }
       }
       if (typeof st.eventTimer !== 'number') {
@@ -1881,12 +1756,12 @@ function stepDemandAndSpawns(state, simDt, hooks) {
         st.eventTimer = (CONFIG.VENUE_EVENT_INTERVAL ?? 52.0) * (0.85 + state.rng() * 0.3);
         for (let k = 0; k < 2; k++) {
           if (st.queue.length >= st.capacity + 2) break;
-          st.queue.push(
-            createVenueExitingRider(state, activeCities, activeTowns, activeAirports)
-          );
+          const targetShape = pickTargetShape(state, st.shape, false);
+          if (targetShape) {
+            st.queue.push(createToken(state, 'passenger', { targetShape }));
+          }
         }
-        const vKind = st.venueKind || st.subtype || 'duomo';
-        const meta = CONFIG.VENUE_META?.[vKind] || {
+        const meta = CONFIG.VENUE_META?.[st.venueKind] || {
           eventTitle: 'Event Wave',
           colorDay: '#D97706',
           colorNight: '#FBBF24',
@@ -1903,12 +1778,23 @@ function stepDemandAndSpawns(state, simDt, hooks) {
         );
         hooks?.onVenueEvent?.(st);
       }
+    } else {
+      // Regular shape-based passenger station
+      st.spawnTimer -= simDt * demandRateMult;
+      if (st.spawnTimer <= 0) {
+        const baseInterval = st.capacity >= 8 ? 13.0 : 14.5;
+        st.spawnTimer = baseInterval * (0.85 + state.rng() * 0.35);
+        if (st.queue.length < st.capacity + 2) {
+          const targetShape = pickTargetShape(state, st.shape, false);
+          if (targetShape) {
+            st.queue.push(createToken(state, 'passenger', { targetShape }));
+          }
+        }
+      }
     }
 
-    const isPassengerStation =
-      st.kind === 'settlement' || st.kind === 'venue' || st.kind === 'airport';
-
-    if (state.endlessMode || !isPassengerStation) {
+    // Overflow applies to BOTH passenger stations AND factories
+    if (state.endlessMode) {
       st.overflowTimer = 0;
       st.warningPulseTimer = 0;
     } else if (st.queue.length > st.capacity) {
@@ -1948,32 +1834,22 @@ function shouldBrakeForStop(state, tr, line, toStation) {
   if (!line.isLoop && (tr.stationIndex === 0 || tr.stationIndex === line.stations.length - 1)) {
     return true;
   }
-  const isCargoStation = toStation.kind === 'resource' || toStation.kind === 'factory';
-  const isPassengerStation =
-    toStation.kind === 'settlement' ||
-    toStation.kind === 'venue' ||
-    toStation.kind === 'airport';
 
-  if (
-    tr.cargo.some((tok) => {
-      if (tr.type === 'express' && isCargoStation) return false;
-      return tokenMatchesStation(tok, toStation, false);
-    })
-  ) {
-    return true;
+  const isFactory = toStation.kind === 'factory';
+
+  // Express trains do not brake/dwell at intermediate factory stations
+  if (!(tr.type === 'express' && isFactory)) {
+    if (tr.cargo.some((tok) => tokenMatchesStation(tok, toStation, false))) {
+      return true;
+    }
+    if (
+      tr.cargo.length < getTrainCapacity(tr) &&
+      toStation.queue.some((tok) => tok.service === tr.type)
+    ) {
+      return true;
+    }
   }
-  if (
-    tr.cargo.length < getTrainCapacity(tr) &&
-    !(tr.type === 'express' && isCargoStation) &&
-    toStation.queue.some((tok) => {
-      if (tr.type === 'freight' && isPassengerStation && tok.service !== 'freight') {
-        return false;
-      }
-      return tok.service === tr.type;
-    })
-  ) {
-    return true;
-  }
+
   const next = getNextStop(line, tr.stationIndex, tr.direction);
   if (next) {
     const fromId = line.stations[tr.stationIndex];
@@ -2004,7 +1880,7 @@ function getForwardSpineDistance(spine, fromU, toU, direction) {
 function computeTargetLateralOffset(state, tr, line, spine, corridor) {
   if (corridor?.isDoubleTrack) {
     return tr.lane === 1
-      ? -tr.direction * CONFIG.OVERTAKE_OFFSET
+      ? tr.direction * (CONFIG.PLATFORM_PASS_OFFSET + CONFIG.OVERTAKE_OFFSET)
       : tr.direction * CONFIG.PLATFORM_PASS_OFFSET;
   }
   if (spine && spine.totalLength > 0) {
@@ -2172,13 +2048,15 @@ function stepTrains(state, simDt, hooks) {
         tr.lane === 0 &&
         corrLeader &&
         corrLeader.type === 'freight' &&
-        corrGap < Math.max(CONFIG.OVERTAKE_TRIGGER_DIST, corrLeaderMinGap + 12)
+        corrGap < Math.max(CONFIG.OVERTAKE_TRIGGER_DIST, corrLeaderMinGap + 34)
       ) {
-        const oppBusy = corridor.trains.some((o) => o.corridorDir !== tr.corridorDir);
-        if (!oppBusy) {
-          tr.lane = 1;
-          corrLeader = null;
+        tr.lane = 1;
+        if (spineLeader && spineLeader.id === corrLeader.id) {
+          spineLeader = null;
+          spineGap = Infinity;
         }
+        corrLeader = null;
+        corrGap = Infinity;
       } else if (tr.lane === 1) {
         const lane0Blocked = corridor.trains.some((o) => {
           if (o.id === tr.id || o.corridorDir !== tr.corridorDir || o.lane !== 0) return false;
@@ -2277,11 +2155,12 @@ function stepTrains(state, simDt, hooks) {
         }
 
         const arrivedStation = state.stationById.get(tr.toStationId);
+        const arrivalSpeed = tr.currentSpeed;
         tr.corridorKey = null;
         tr.lane = 0;
-        tr.currentSpeed = 0;
 
         if (!line || line.stations.length < 2) {
+          tr.currentSpeed = 0;
           reclaimTrainToInventory(state, tr.id);
           continue;
         }
@@ -2289,6 +2168,51 @@ function stepTrains(state, simDt, hooks) {
         const idx = line.stations.indexOf(tr.toStationId);
         if (idx >= 0) tr.stationIndex = idx;
 
+        const isTerminus =
+          !line.isLoop && (tr.stationIndex === 0 || tr.stationIndex === line.stations.length - 1);
+        const bypassFactory =
+          tr.type === 'express' && arrivedStation?.kind === 'factory' && !isTerminus;
+
+        if (bypassFactory) {
+          // Express trains glide past intermediate factories without dwelling
+          tr.state = 'waitingBlock';
+          tr.exchangedAtStop = true;
+          tr.dwellTimer = 0;
+          const next = getNextStop(line, tr.stationIndex, tr.direction);
+          if (next) {
+            const fromId = line.stations[tr.stationIndex];
+            const nextToId = line.stations[next.nextIndex];
+            const nextKey = edgeKey(fromId, nextToId);
+            const nextCorr = state.corridors.get(nextKey);
+            if (nextCorr) {
+              const nextDir = fromId === nextCorr.aId ? 'AtoB' : 'BtoA';
+              if (canEnterCorridor(nextCorr, tr, nextDir)) {
+                if (!nextCorr.isDoubleTrack) nextCorr.lockedDirection = nextDir;
+                tr.state = 'traversing';
+                tr.exchangedAtStop = false;
+                tr.corridorKey = nextKey;
+                tr.corridorDir = nextDir;
+                tr.fromStationId = fromId;
+                tr.toStationId = nextToId;
+                tr.direction = next.nextDirection;
+                tr.stationIndex = next.nextIndex;
+                tr.s = 0;
+                tr.lane = 0;
+                tr.currentSpeed = arrivalSpeed;
+                nextCorr.trains.push(tr);
+                dampTrainLateralOffset(state, tr, line, spine, nextCorr, simDt);
+                updateTrainSpinePoses(state, tr);
+                continue;
+              }
+            }
+          }
+          tr.currentSpeed = 0;
+          dampTrainLateralOffset(state, tr, line, spine, null, simDt);
+          updateTrainSpinePoses(state, tr);
+          continue;
+        }
+
+        tr.currentSpeed = 0;
         tr.state = 'atStation';
         tr.exchangedAtStop = false;
         const dwellMult = arrivedStation?.isInterchange ? CONFIG.INTERCHANGE_DWELL_MULT : 1;

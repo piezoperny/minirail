@@ -14,6 +14,15 @@
   --backdrop-bg: rgba(35, 38, 41, 0.36);
   --hint-bg: rgba(35, 38, 41, 0.9);
   --hint-ink: #FFFDF9;
+  --svg-river-fill: #C5E6F5;
+  --svg-river-stroke: #6CB4D8;
+  --svg-canal-fill: #CBE8F5;
+  --svg-canal-stroke: #7ABBD9;
+  --svg-mtn-light: #E3DFD6;
+  --svg-mtn-dark: #CFC9BC;
+  --svg-mtn-stroke: #ACA596;
+  --svg-mtn-snow: #F6F4EE;
+  --svg-airport: #0284C7;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -33,6 +42,15 @@
   --backdrop-bg: rgba(10, 13, 18, 0.62);
   --hint-bg: rgba(241, 245, 249, 0.94);
   --hint-ink: #161A22;
+  --svg-river-fill: #1D334A;
+  --svg-river-stroke: #4A89B8;
+  --svg-canal-fill: #1B3045;
+  --svg-canal-stroke: #3D76A3;
+  --svg-mtn-light: #283244;
+  --svg-mtn-dark: #1E2635;
+  --svg-mtn-stroke: #475569;
+  --svg-mtn-snow: #64748B;
+  --svg-airport: #38BDF8;
 }
 
 * {
@@ -471,33 +489,14 @@ body,
   place-items: center;
   touch-action: none;
   flex-shrink: 0;
+  color: rgba(255, 253, 249, 0.92);
   transition: transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
 }
 
-.line-pill.has-code {
-  width: 30px;
-  height: 30px;
-  padding: 0 2px;
-}
-
-.line-pill.has-code.is-wide-code {
-  width: auto;
-  min-width: 34px;
-  padding: 0 6px;
-  border-radius: 999px;
-}
-
-.line-pill-code {
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.02em;
+.line-pill-lock {
+  display: none;
   pointer-events: none;
-}
-
-.line-pill.has-code.is-wide-code .line-pill-code {
-  font-size: 9px;
-  letter-spacing: -0.03em;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
 .line-pill:hover:not(.locked) {
@@ -508,7 +507,7 @@ body,
   box-shadow: 0 0 0 2.5px var(--paper-card), 0 0 0 4.5px var(--ink);
 }
 
-.line-pill:not(.has-code).in-use::after {
+.line-pill.in-use:not(.locked)::after {
   content: "";
   width: 7px;
   height: 7px;
@@ -516,21 +515,13 @@ body,
   background: #FFFDF9;
 }
 
-.line-pill.has-code.in-use::after {
-  content: "";
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink);
-  border: 1.5px solid var(--paper-card);
+.line-pill.locked {
+  opacity: 0.34;
+  cursor: not-allowed;
 }
 
-.line-pill.locked {
-  opacity: 0.25;
-  cursor: not-allowed;
+.line-pill.locked .line-pill-lock {
+  display: block;
 }
 
 .dock-token {
@@ -1000,27 +991,69 @@ body,
 }
 
 .svg-river {
-  stroke: #99BFCF;
+  stroke: var(--svg-river-fill);
+}
+
+.svg-river-outline {
+  stroke: var(--svg-river-stroke);
+}
+
+.svg-river-fill {
+  stroke: var(--svg-river-fill);
 }
 
 .svg-lake {
-  fill: #99BFCF;
-  stroke: #769AA9;
-  stroke-width: 1;
+  fill: var(--svg-river-fill);
+  stroke: var(--svg-river-stroke);
+  stroke-width: 1.2;
+}
+
+.svg-lake-outline {
+  fill: var(--svg-river-stroke);
+  stroke: var(--svg-river-stroke);
+  stroke-width: 2.4;
+}
+
+.svg-lake-fill {
+  fill: var(--svg-river-fill);
+  stroke: none;
 }
 
 .svg-canal {
-  stroke: rgba(130, 174, 194, 0.7);
+  stroke: var(--svg-canal-stroke);
+}
+
+.svg-canal-outline {
+  stroke: var(--svg-canal-stroke);
 }
 
 .svg-canal-fill {
-  fill: rgba(130, 174, 194, 0.78);
+  stroke: var(--svg-canal-fill);
 }
 
 .svg-mtn {
-  fill: rgba(100, 94, 88, 0.28);
-  stroke: rgba(68, 64, 60, 0.45);
+  fill: var(--svg-mtn-dark);
+  stroke: var(--svg-mtn-stroke);
   stroke-width: 1;
+}
+
+.svg-mtn-light {
+  fill: var(--svg-mtn-light);
+  stroke: var(--svg-mtn-stroke);
+  stroke-width: 0.7;
+  stroke-linejoin: bevel;
+}
+
+.svg-mtn-dark {
+  fill: var(--svg-mtn-dark);
+  stroke: var(--svg-mtn-stroke);
+  stroke-width: 0.7;
+  stroke-linejoin: bevel;
+}
+
+.svg-mtn-snow {
+  fill: var(--svg-mtn-snow);
+  stroke: none;
 }
 
 .svg-hill {
@@ -1033,43 +1066,25 @@ body,
   fill: var(--modal-card);
   stroke: var(--ink);
   stroke-width: 2;
+  stroke-linejoin: round;
 }
 
 .svg-airport {
   fill: var(--modal-card);
-  stroke: #0284C7;
-  stroke-width: 2;
+  stroke: var(--svg-airport);
+  stroke-width: 1.6;
 }
 
-[data-theme="night"] .svg-river {
-  stroke: #243B53;
-}
-
-[data-theme="night"] .svg-lake {
-  fill: #243B53;
-  stroke: #3E76A6;
-}
-
-[data-theme="night"] .svg-canal {
-  stroke: rgba(62, 118, 166, 0.62);
-}
-
-[data-theme="night"] .svg-canal-fill {
-  fill: rgba(62, 118, 166, 0.68);
-}
-
-[data-theme="night"] .svg-mtn {
-  fill: rgba(148, 163, 184, 0.18);
-  stroke: rgba(203, 213, 225, 0.34);
+.svg-airport-cross {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
 [data-theme="night"] .svg-hill {
   fill: rgba(255, 255, 255, 0.04);
   stroke: rgba(255, 255, 255, 0.14);
-}
-
-[data-theme="night"] .svg-airport {
-  stroke: #38BDF8;
 }
 
 .map-card-body {
@@ -1337,17 +1352,6 @@ body,
 [data-device="mobile"] .line-pill {
   width: 32px;
   height: 32px;
-}
-
-[data-device="mobile"] .line-pill.has-code {
-  width: 32px;
-  height: 32px;
-}
-
-[data-device="mobile"] .line-pill.has-code.is-wide-code {
-  width: auto;
-  min-width: 36px;
-  padding: 0 6px;
 }
 
 [data-device="mobile"] .clear-line-btn {

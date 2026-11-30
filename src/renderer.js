@@ -51,27 +51,80 @@ export function drawShape(ctx, shape, x, y, r, fill, stroke, lineWidth = 2.6) {
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
+
   if (shape === 'circle') {
     ctx.arc(0, 0, r, 0, Math.PI * 2);
   } else if (shape === 'square') {
-    const s = r * 0.88;
-    ctx.rect(-s, -s, s * 2, s * 2);
+    const s = r * 0.86;
+    const rad = Math.max(0.8, r * 0.14);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(-s, -s, s * 2, s * 2, rad);
+    } else {
+      ctx.rect(-s, -s, s * 2, s * 2);
+    }
   } else if (shape === 'triangle') {
-    const h = r * 1.12;
-    ctx.moveTo(0, -h);
-    ctx.lineTo(h * 0.94, h * 0.72);
-    ctx.lineTo(-h * 0.94, h * 0.72);
+    // Equilateral triangle, visually centered vertically
+    const tr = r * 1.18;
+    const cy = r * 0.16;
+    ctx.moveTo(0, -tr + cy);
+    ctx.lineTo(tr * 0.8660254, tr * 0.5 + cy);
+    ctx.lineTo(-tr * 0.8660254, tr * 0.5 + cy);
+    ctx.closePath();
+  } else if (shape === 'pentagon') {
+    // Regular 5-sided polygon, flat bottom, point up
+    const pr = r * 1.08;
+    const cy = r * 0.08;
+    for (let i = 0; i < 5; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+      const px = Math.cos(ang) * pr;
+      const py = Math.sin(ang) * pr + cy;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shape === 'star') {
+    // Crisp 5-pointed star
+    const outerR = r * 1.2;
+    const innerR = r * 0.5;
+    const cy = r * 0.06;
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = i % 2 === 0 ? outerR : innerR;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad + cy;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.closePath();
   } else if (shape === 'diamond') {
-    const d = r * 1.15;
+    // Crisp 4-point rhombus
+    const d = r * 1.14;
     ctx.moveTo(0, -d);
     ctx.lineTo(d, 0);
     ctx.lineTo(0, d);
     ctx.lineTo(-d, 0);
     ctx.closePath();
+  } else if (shape === 'cross') {
+    // Bold symmetrical Mini Metro + cross
+    const a = r * 1.02;
+    const t = r * 0.36;
+    ctx.moveTo(-t, -a);
+    ctx.lineTo(t, -a);
+    ctx.lineTo(t, -t);
+    ctx.lineTo(a, -t);
+    ctx.lineTo(a, t);
+    ctx.lineTo(t, t);
+    ctx.lineTo(t, a);
+    ctx.lineTo(-t, a);
+    ctx.lineTo(-t, t);
+    ctx.lineTo(-a, t);
+    ctx.lineTo(-a, -t);
+    ctx.lineTo(-t, -t);
+    ctx.closePath();
   } else {
     ctx.arc(0, 0, r, 0, Math.PI * 2);
   }
+
   if (fill) {
     ctx.fillStyle = fill;
     ctx.fill();
@@ -79,7 +132,8 @@ export function drawShape(ctx, shape, x, y, r, fill, stroke, lineWidth = 2.6) {
   if (stroke) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = lineWidth;
-    ctx.lineJoin = 'round';
+    ctx.lineJoin = shape === 'cross' ? 'miter' : 'round';
+    ctx.miterLimit = 4;
     ctx.stroke();
   }
   ctx.restore();
@@ -145,108 +199,136 @@ function drawHills(ctx, hills, pal) {
 
 export function drawMountains(ctx, mountains, pal, isNight) {
   if (!mountains || mountains.length === 0) return;
+  const facetLight = pal.mountainFacetLight || (isNight ? '#283244' : '#E3DFD6');
+  const facetDark = pal.mountainFacetDark || (isNight ? '#1E2635' : '#CFC9BC');
+  const facetStroke = pal.mountainStroke || (isNight ? '#475569' : '#ACA596');
+  const facetSnow = pal.mountainSnow || (isNight ? '#64748B' : '#F6F4EE');
+  const footprintFill = isNight ? 'rgba(148, 163, 184, 0.055)' : 'rgba(136, 128, 118, 0.085)';
+  const footprintStroke = isNight ? 'rgba(148, 163, 184, 0.13)' : 'rgba(140, 132, 120, 0.18)';
+
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
+  ctx.lineJoin = 'bevel';
+  ctx.lineCap = 'butt';
 
   for (const m of mountains) {
-    // 1. Outer massif footprint
+    // 1. Subtle tunnel-zone footprint polygon
     if (Array.isArray(m.outerPoly) && m.outerPoly.length >= 3) {
-      ctx.fillStyle = pal.mountainOuter;
+      ctx.fillStyle = footprintFill;
       fillPolygon(ctx, m.outerPoly);
-      ctx.strokeStyle = isNight ? 'rgba(148, 163, 184, 0.16)' : 'rgba(68, 64, 60, 0.20)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = footprintStroke;
+      ctx.lineWidth = 1.0;
       strokePolygon(ctx, m.outerPoly);
     }
 
-    // 2. Mid-elevation stone tier
-    if (Array.isArray(m.innerPoly) && m.innerPoly.length >= 3) {
-      ctx.fillStyle = pal.mountainInner;
-      fillPolygon(ctx, m.innerPoly);
-      ctx.strokeStyle = isNight ? 'rgba(203, 213, 225, 0.11)' : 'rgba(68, 64, 60, 0.14)';
-      ctx.lineWidth = 0.9;
-      strokePolygon(ctx, m.innerPoly);
-    }
+    // 2. Faceted geometric Alpine peaks
+    if (Array.isArray(m.peaks) && m.peaks.length > 0) {
+      for (const peak of m.peaks) {
+        if (!peak) continue;
+        if (Array.isArray(peak.leftPoly) && peak.leftPoly.length >= 3) {
+          ctx.fillStyle = facetLight;
+          fillPolygon(ctx, peak.leftPoly);
+        }
+        if (Array.isArray(peak.rightPoly) && peak.rightPoly.length >= 3) {
+          ctx.fillStyle = facetDark;
+          fillPolygon(ctx, peak.rightPoly);
+        }
+        if (Array.isArray(peak.snowPoly) && peak.snowPoly.length >= 3) {
+          ctx.fillStyle = facetSnow;
+          fillPolygon(ctx, peak.snowPoly);
+        }
 
-    // 3. Upper summit polygon
-    if (Array.isArray(m.peakPoly) && m.peakPoly.length >= 3) {
-      ctx.fillStyle = pal.mountainPeak;
-      fillPolygon(ctx, m.peakPoly);
-      ctx.strokeStyle = isNight ? 'rgba(226, 232, 240, 0.10)' : 'rgba(68, 64, 60, 0.12)';
-      ctx.lineWidth = 0.8;
-      strokePolygon(ctx, m.peakPoly);
-    }
+        // Subtle crisp facet edges & central ridge
+        ctx.save();
+        ctx.strokeStyle = facetStroke;
+        ctx.lineWidth = 1.0;
+        ctx.lineJoin = 'bevel';
+        ctx.globalAlpha = isNight ? 0.72 : 0.78;
+        if (Array.isArray(peak.leftPoly) && peak.leftPoly.length >= 3) {
+          strokePolygon(ctx, peak.leftPoly);
+        }
+        if (Array.isArray(peak.rightPoly) && peak.rightPoly.length >= 3) {
+          strokePolygon(ctx, peak.rightPoly);
+        }
+        ctx.restore();
+      }
+    } else if (Number.isFinite(m.x) && Number.isFinite(m.y)) {
+      // Clean geometric fallback when peaks array is absent
+      const rx = m.rx || 70;
+      const ry = m.ry || 45;
+      const apex = { x: m.x, y: m.y - ry * 0.78 };
+      const leftBase = { x: m.x - rx * 0.65, y: m.y + ry * 0.55 };
+      const midBase = { x: m.x + rx * 0.06, y: m.y + ry * 0.68 };
+      const rightBase = { x: m.x + rx * 0.65, y: m.y + ry * 0.55 };
 
-    // 4. Clean subtle summit ridgeline spine
-    if (Array.isArray(m.ridgeLine) && m.ridgeLine.length >= 2) {
-      ctx.strokeStyle = pal.mountainRidge;
-      ctx.lineWidth = 1.8;
-      strokePolyline(ctx, m.ridgeLine);
+      const leftPoly = [apex, leftBase, midBase];
+      const rightPoly = [apex, midBase, rightBase];
+      ctx.fillStyle = facetLight;
+      fillPolygon(ctx, leftPoly);
+      ctx.fillStyle = facetDark;
+      fillPolygon(ctx, rightPoly);
 
-      // Subtle summit diamond marker on central ridge peak
-      const crest = m.ridgeLine[Math.floor(m.ridgeLine.length / 2)];
-      ctx.fillStyle = pal.mountainRidge;
-      ctx.beginPath();
-      ctx.moveTo(crest.x, crest.y - 2.8);
-      ctx.lineTo(crest.x + 2.8, crest.y);
-      ctx.lineTo(crest.x, crest.y + 2.8);
-      ctx.lineTo(crest.x - 2.8, crest.y);
-      ctx.closePath();
-      ctx.fill();
+      ctx.strokeStyle = facetStroke;
+      ctx.lineWidth = 1.0;
+      strokePolygon(ctx, leftPoly);
+      strokePolygon(ctx, rightPoly);
     }
   }
   ctx.restore();
 }
 
-function drawLakes(ctx, lakes, fillStyle, useHalo = false) {
+function drawLakes(ctx, lakes, fillStyle, strokeStyle = null, strokeWidth = 0) {
   if (!lakes || lakes.length === 0) return;
   ctx.save();
-  ctx.fillStyle = fillStyle;
+  ctx.lineJoin = 'miter';
+  ctx.miterLimit = 4;
   for (const l of lakes) {
-    const poly = useHalo ? l.haloPoints || l.points : l.points;
-    fillPolygon(ctx, poly);
+    const poly = l?.points;
+    if (!poly || poly.length < 3) continue;
+    if (strokeStyle && strokeWidth > 0) {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = strokeWidth;
+      strokePolygon(ctx, poly);
+    }
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      fillPolygon(ctx, poly);
+    }
   }
   ctx.restore();
 }
 
-function drawRivers(ctx, rivers, strokeStyle, haloPad = 0) {
+function drawRivers(ctx, rivers, strokeStyle, extraWidth = 0) {
   if (!rivers || rivers.length === 0) return;
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.miterLimit = 4;
   ctx.strokeStyle = strokeStyle;
   for (const r of rivers) {
     const pts = r?.points;
     if (!pts || pts.length < 2) continue;
-    ctx.lineWidth = (r.halfWidth || 25) * 2 + haloPad;
+    ctx.lineWidth = (r.halfWidth || 24) * 2 + extraWidth;
     strokePolyline(ctx, pts);
   }
   ctx.restore();
 }
 
-export function drawCanals(ctx, canals, pal) {
-  if (!Array.isArray(canals) || canals.length === 0) return;
-  const canalColor = pal?.canal || 'rgba(130, 174, 194, 0.55)';
+function drawCanalPass(ctx, canals, color, widthPad) {
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = canalColor;
-  ctx.fillStyle = canalColor;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.miterLimit = 4;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
 
   for (const canal of canals) {
     if (!canal) continue;
     const width = canal.width || 6;
 
     if (Number.isFinite(canal.x) && Number.isFinite(canal.y) && Number.isFinite(canal.r)) {
-      ctx.save();
-      ctx.globalAlpha *= 0.22;
+      const r = canal.r + widthPad * 0.5;
       ctx.beginPath();
-      ctx.arc(canal.x, canal.y, canal.r + 1.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(canal.x, canal.y, canal.r, 0, Math.PI * 2);
+      ctx.arc(canal.x, canal.y, r, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
@@ -255,16 +337,21 @@ export function drawCanals(ctx, canals, pal) {
     if (!Array.isArray(pts) || pts.length === 0) continue;
 
     if (pts.length === 1) {
-      const r = (canal.width || 8) * 0.5;
-      ctx.save();
-      ctx.globalAlpha *= 0.22;
+      // Crisp chamfered octagonal basin (e.g. Darsena)
+      const r = (width + widthPad) * 0.5;
+      const c = r * 0.42;
+      const cx = pts[0].x;
+      const cy = pts[0].y;
       ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, r + 1.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, r, 0, Math.PI * 2);
+      ctx.moveTo(cx - c, cy - r);
+      ctx.lineTo(cx + c, cy - r);
+      ctx.lineTo(cx + r, cy - c);
+      ctx.lineTo(cx + r, cy + c);
+      ctx.lineTo(cx + c, cy + r);
+      ctx.lineTo(cx - c, cy + r);
+      ctx.lineTo(cx - r, cy + c);
+      ctx.lineTo(cx - r, cy - c);
+      ctx.closePath();
       ctx.fill();
       continue;
     }
@@ -276,27 +363,26 @@ export function drawCanals(ctx, canals, pal) {
       (pts.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) < 1);
 
     if (isClosedLoop) {
-      ctx.save();
-      ctx.globalAlpha *= 0.22;
-      ctx.lineWidth = width + 2.5;
-      strokePolygon(ctx, pts);
-      ctx.restore();
-
+      if (widthPad > 0) {
+        ctx.lineWidth = widthPad;
+        strokePolygon(ctx, pts);
+      }
       fillPolygon(ctx, pts);
-      ctx.lineWidth = Math.max(1.5, width * 0.35);
-      strokePolygon(ctx, pts);
     } else {
-      ctx.save();
-      ctx.globalAlpha *= 0.22;
-      ctx.lineWidth = width + 2.5;
-      strokePolyline(ctx, pts);
-      ctx.restore();
-
-      ctx.lineWidth = width;
+      ctx.lineWidth = width + widthPad;
       strokePolyline(ctx, pts);
     }
   }
   ctx.restore();
+}
+
+export function drawCanals(ctx, canals, pal) {
+  if (!Array.isArray(canals) || canals.length === 0) return;
+  const canalStroke = pal?.canalStroke || pal?.canal || '#7ABBD9';
+  const canalFill = pal?.canalFill || pal?.riverFill || '#CBE8F5';
+  // Unified two-pass octilinear canals so junctions (e.g. Darsena) fuse seamlessly
+  drawCanalPass(ctx, canals, canalStroke, 2.5);
+  drawCanalPass(ctx, canals, canalFill, 0);
 }
 
 export function drawWatermarks(ctx, watermarks, pal) {
@@ -440,12 +526,70 @@ function drawCorridors(ctx, state, pal) {
     }
   }
 
-  // Pass 2: Smooth active transit lines (along spine when unshared, parallel offset when shared)
+  // Pass 2: Smooth active transit lines with crisp open-space overpass casing breaks
   const maxLines = getMaxLines(state);
+  const stationClearR = CONFIG.STATION_RADIUS + 8;
+  const stationClearSq = stationClearR * stationClearR;
+
+  const computeBBox = (pts) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { minX, maxX, minY, maxY };
+  };
+
+  const segmentIntersection = (ax, ay, bx, by, cx, cy, dx, dy) => {
+    const rX = bx - ax;
+    const rY = by - ay;
+    const sX = dx - cx;
+    const sY = dy - cy;
+    const denom = rX * sY - rY * sX;
+    if (Math.abs(denom) < 1e-6) return null;
+    const qpX = cx - ax;
+    const qpY = cy - ay;
+    const t = (qpX * sY - qpY * sX) / denom;
+    const u = (qpX * rY - qpY * rX) / denom;
+    if (t < 0.001 || t > 0.999 || u < 0.001 || u > 0.999) return null;
+    return { x: ax + t * rX, y: ay + t * rY };
+  };
+
+  const isNearStation = (x, y) => {
+    const stations = state.stations;
+    if (!stations) return false;
+    for (let i = 0; i < stations.length; i++) {
+      const dx = x - stations[i].x;
+      const dy = y - stations[i].y;
+      if (dx * dx + dy * dy < stationClearSq) return true;
+    }
+    return false;
+  };
+
+  // Draw in line.id order (0 -> maxLines - 1), drawing spotlighted line LAST so it always crosses cleanly on top
+  const orderedLines = [];
+  let spotlightLine = null;
   for (const line of state.lines) {
     if (!line || (Number.isFinite(line.id) && line.id >= maxLines)) continue;
     if (!line.stations || line.stations.length < 2) continue;
+    if (hasSpotlight && line.id === spotlightId) {
+      spotlightLine = line;
+    } else {
+      orderedLines.push(line);
+    }
+  }
+  orderedLines.sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+  if (spotlightLine) orderedLines.push(spotlightLine);
 
+  const drawnPieces = [];
+
+  for (const line of orderedLines) {
     const lineColor = getLineColor(state, line.id);
     const isDimmed = hasSpotlight && spotlightId !== line.id;
     const baseAlpha = isDimmed ? 0.18 : 1.0;
@@ -469,37 +613,30 @@ function drawCorridors(ctx, state, pal) {
       }
     }
 
-    if (!hasSharedOrRemoving) {
-      const spine = line.spine && line.spine.points?.length >= 2 ? line.spine : buildLineSpine(state, line);
-      if (spine && spine.points.length >= 2) {
-        ctx.save();
-        ctx.globalAlpha = baseAlpha;
-        ctx.strokeStyle = lineColor;
-        ctx.lineWidth = 4.8;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        strokePolyline(ctx, spine.points);
-        ctx.restore();
-      }
+    const linePieces = [];
+    const doubleTrackOverlays = [];
 
+    if (!hasSharedOrRemoving) {
+      const spine =
+        line.spine && line.spine.points?.length >= 2 ? line.spine : buildLineSpine(state, line);
+      if (spine && spine.points.length >= 2) {
+        linePieces.push({
+          lineId: line.id,
+          corridorKey: null,
+          points: spine.points,
+          bbox: computeBBox(spine.points),
+          isRemoving: false,
+          isDoubleTrack: false,
+          lineWidth: 4.8,
+        });
+      }
       if (hasAnyDoubleTrack) {
         for (let i = 0; i < legCount; i++) {
           const aId = line.stations[i];
           const bId = line.stations[(i + 1) % n];
           const corr = state.corridors.get(edgeKey(aId, bId));
-          if (!corr || !corr.isDoubleTrack) continue;
-          ctx.save();
-          ctx.globalAlpha = baseAlpha;
-          ctx.strokeStyle = lineColor;
-          ctx.lineWidth = 5.6;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          strokePolyline(ctx, corr.points);
-
-          ctx.strokeStyle = pal.bg;
-          ctx.lineWidth = 1.4;
-          strokePolyline(ctx, corr.points);
-          ctx.restore();
+          if (!corr || !corr.isDoubleTrack || !corr.points || corr.points.length < 2) continue;
+          doubleTrackOverlays.push(corr.points);
         }
       }
     } else {
@@ -515,25 +652,162 @@ function drawCorridors(ctx, state, pal) {
         const count = activeIds.length;
         const offset = idx >= 0 && count > 1 ? (idx - (count - 1) * 0.5) * CONFIG.LINE_SPACING : 0;
         const pts = offsetPolyline(corr.points, offset);
-        const isRemoving = line.removingEdges?.has(key);
+        const isRemoving = Boolean(line.removingEdges?.has(key));
 
-        ctx.save();
-        ctx.globalAlpha = isRemoving ? baseAlpha * 0.35 : baseAlpha;
-        ctx.strokeStyle = lineColor;
-        ctx.lineWidth = corr.isDoubleTrack ? 5.6 : 4.8;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        if (isRemoving) {
-          ctx.setLineDash([8, 8]);
+        linePieces.push({
+          lineId: line.id,
+          corridorKey: key,
+          points: pts,
+          bbox: computeBBox(pts),
+          isRemoving,
+          isDoubleTrack: Boolean(corr.isDoubleTrack),
+          lineWidth: corr.isDoubleTrack ? 5.6 : 4.8,
+        });
+      }
+    }
+
+    // Find open-space intersections against all previously drawn lines
+    if (drawnPieces.length > 0) {
+      const crossings = [];
+      for (const piece of linePieces) {
+        if (piece.isRemoving) continue;
+        const ptsA = piece.points;
+        const boxA = piece.bbox;
+
+        for (const prev of drawnPieces) {
+          if (prev.lineId === line.id) continue;
+          if (piece.corridorKey && prev.corridorKey && piece.corridorKey === prev.corridorKey) {
+            continue;
+          }
+          const boxB = prev.bbox;
+          if (
+            boxA.maxX < boxB.minX ||
+            boxA.minX > boxB.maxX ||
+            boxA.maxY < boxB.minY ||
+            boxA.minY > boxB.maxY
+          ) {
+            continue;
+          }
+
+          const ptsB = prev.points;
+          for (let i = 0; i < ptsA.length - 1; i++) {
+            const a0 = ptsA[i];
+            const a1 = ptsA[i + 1];
+            const aMinX = a0.x < a1.x ? a0.x : a1.x;
+            const aMaxX = a0.x > a1.x ? a0.x : a1.x;
+            const aMinY = a0.y < a1.y ? a0.y : a1.y;
+            const aMaxY = a0.y > a1.y ? a0.y : a1.y;
+            if (
+              aMaxX < boxB.minX ||
+              aMinX > boxB.maxX ||
+              aMaxY < boxB.minY ||
+              aMinY > boxB.maxY
+            ) {
+              continue;
+            }
+
+            const segDx = a1.x - a0.x;
+            const segDy = a1.y - a0.y;
+            const segLen = Math.hypot(segDx, segDy);
+            if (segLen < 1e-4) continue;
+
+            for (let j = 0; j < ptsB.length - 1; j++) {
+              const b0 = ptsB[j];
+              const b1 = ptsB[j + 1];
+              if (
+                aMaxX < (b0.x < b1.x ? b0.x : b1.x) ||
+                aMinX > (b0.x > b1.x ? b0.x : b1.x) ||
+                aMaxY < (b0.y < b1.y ? b0.y : b1.y) ||
+                aMinY > (b0.y > b1.y ? b0.y : b1.y)
+              ) {
+                continue;
+              }
+
+              const hit = segmentIntersection(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1.x, b1.y);
+              if (!hit) continue;
+              if (isNearStation(hit.x, hit.y)) continue;
+
+              let duplicate = false;
+              for (let k = 0; k < crossings.length; k++) {
+                const dx = hit.x - crossings[k].x;
+                const dy = hit.y - crossings[k].y;
+                if (dx * dx + dy * dy < 25) {
+                  duplicate = true;
+                  break;
+                }
+              }
+              if (duplicate) continue;
+
+              crossings.push({
+                x: hit.x,
+                y: hit.y,
+                tx: segDx / segLen,
+                ty: segDy / segLen,
+                baseWidth: hasAnyDoubleTrack ? 5.6 : piece.lineWidth,
+              });
+            }
+          }
         }
-        strokePolyline(ctx, pts);
+      }
 
-        if (corr.isDoubleTrack && !isRemoving) {
-          ctx.strokeStyle = pal.bg;
-          ctx.lineWidth = 1.4;
-          strokePolyline(ctx, pts);
+      // Stroke crisp background-colored overpass casing breaks BEFORE this line's colored stroke
+      if (crossings.length > 0) {
+        const halfBreakLen = 9;
+        ctx.save();
+        ctx.strokeStyle = pal.bg;
+        ctx.lineCap = 'butt';
+        for (const cr of crossings) {
+          ctx.lineWidth = cr.baseWidth + 5.5;
+          ctx.beginPath();
+          ctx.moveTo(cr.x - cr.tx * halfBreakLen, cr.y - cr.ty * halfBreakLen);
+          ctx.lineTo(cr.x + cr.tx * halfBreakLen, cr.y + cr.ty * halfBreakLen);
+          ctx.stroke();
         }
         ctx.restore();
+      }
+    }
+
+    // Stroke this line's colored polylines
+    for (const piece of linePieces) {
+      ctx.save();
+      ctx.globalAlpha = piece.isRemoving ? baseAlpha * 0.35 : baseAlpha;
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = piece.lineWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (piece.isRemoving) {
+        ctx.setLineDash([8, 8]);
+      }
+      strokePolyline(ctx, piece.points);
+
+      if (piece.isDoubleTrack && !piece.isRemoving) {
+        ctx.strokeStyle = pal.bg;
+        ctx.lineWidth = 1.4;
+        strokePolyline(ctx, piece.points);
+      }
+      ctx.restore();
+    }
+
+    if (doubleTrackOverlays.length > 0) {
+      for (const pts of doubleTrackOverlays) {
+        ctx.save();
+        ctx.globalAlpha = baseAlpha;
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 5.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        strokePolyline(ctx, pts);
+
+        ctx.strokeStyle = pal.bg;
+        ctx.lineWidth = 1.4;
+        strokePolyline(ctx, pts);
+        ctx.restore();
+      }
+    }
+
+    for (const piece of linePieces) {
+      if (!piece.isRemoving) {
+        drawnPieces.push(piece);
       }
     }
   }
@@ -613,57 +887,65 @@ export function drawOnboardingGuide(ctx, state, pal) {
   const ids = state.onboarding?.starterIds;
   if (!ids) return;
 
-  const resSt = state.stationById.get(ids.resourceId);
   const facSt = state.stationById.get(ids.factoryId);
-  const townSt = state.stationById.get(ids.townId);
-  if (!resSt || !facSt || !townSt) return;
+  const targetSt =
+    state.stationById.get(ids.squareId) ||
+    state.stationById.get(ids.circleId) ||
+    state.stationById.get(ids.triangleId);
+  if (!facSt || !targetSt) return;
 
   const water = { rivers: state.rivers, lakes: state.lakes, river: state.river };
   const ctxOpts = { stations: state.stations, mountains: state.mountains };
-  const leg1 = buildOctilinearPoints(resSt.x, resSt.y, facSt.x, facSt.y, water, state.hills, ctxOpts);
-  const leg2 = buildOctilinearPoints(facSt.x, facSt.y, townSt.x, townSt.y, water, state.hills, ctxOpts);
-  const combined = leg1.concat(leg2.slice(1));
-  if (combined.length < 2) return;
+  const guidePts = buildOctilinearPoints(
+    facSt.x,
+    facSt.y,
+    targetSt.x,
+    targetSt.y,
+    water,
+    state.hills,
+    ctxOpts
+  );
+  if (guidePts.length < 2) return;
 
-  const { cumLengths, totalLength } = computePolylineLengths(combined);
+  const { cumLengths, totalLength } = computePolylineLengths(guidePts);
   if (totalLength <= 0) return;
 
   const phase = ((state.fx?.onboardingPhase ?? 0) % 1 + 1) % 1;
-  const cursorPt = samplePointAlongPolyline(combined, cumLengths, phase * totalLength);
+  const cursorPt = samplePointAlongPolyline(guidePts, cumLengths, phase * totalLength);
 
   ctx.save();
-  // Wordless animated ghost line
-  ctx.strokeStyle = state.theme === 'night' ? 'rgba(255, 90, 61, 0.36)' : 'rgba(217, 78, 52, 0.34)';
+  // Wordless animated ghost line guiding Factory -> starter network
+  ctx.strokeStyle = state.theme === 'night' ? 'rgba(249, 115, 22, 0.42)' : 'rgba(234, 88, 12, 0.36)';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.setLineDash([8, 8]);
   ctx.lineDashOffset = -phase * 48;
-  strokePolyline(ctx, combined);
+  strokePolyline(ctx, guidePts);
   ctx.setLineDash([]);
 
-  // Subtle origin pulse at Timber Camp at start of cycle
+  // Subtle origin pulse at Factory at start of cycle
   if (phase < 0.25) {
     const pFrac = phase / 0.25;
     ctx.globalAlpha = (1 - pFrac) * 0.6;
-    ctx.strokeStyle = pal.danger;
+    ctx.strokeStyle = '#EA580C';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(resSt.x, resSt.y, CONFIG.STATION_RADIUS + 4 + pFrac * 14, 0, Math.PI * 2);
+    ctx.arc(facSt.x, facSt.y, CONFIG.STATION_RADIUS + 4 + pFrac * 14, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Gliding finger / circle pulse along Timber Camp -> Millworks -> Grandhaven
+  // Gliding finger / circle pulse along Factory -> starter station
   const pulseScale = 1 + Math.sin(phase * Math.PI * 6) * 0.12;
   ctx.globalAlpha = 0.26;
-  ctx.fillStyle = pal.danger;
+  ctx.fillStyle = '#EA580C';
   ctx.beginPath();
   ctx.arc(cursorPt.x, cursorPt.y, 14 * pulseScale, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.globalAlpha = 0.95;
   ctx.fillStyle = pal.stationFill;
-  ctx.strokeStyle = pal.danger;
+  ctx.strokeStyle = '#EA580C';
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.arc(cursorPt.x, cursorPt.y, 7.5, 0, Math.PI * 2);
@@ -859,235 +1141,61 @@ export function drawTokenIcon(ctx, tok, x, y, scale = 1, pal = null) {
   ctx.scale(scale, scale);
 
   const kind = tok?.kind;
+  const shape = tok?.targetShape || 'circle';
 
-  if (kind === 'goods') {
-    // Plump rounded Parcel Box (13x12, rx=3) with Freight dark-steel frame pairing
-    const w = 13;
-    const h = 12;
-    ctx.fillStyle = '#EAB308';
+  if (kind === 'crate' || kind === 'goods' || kind === 'raw') {
+    // Bold industrial terracotta rounded square stamped with a crisp white cutout of targetShape
+    const size = 6.2;
+    ctx.fillStyle = isNight ? '#F97316' : '#EA580C';
     ctx.strokeStyle = theme.freightFrame || theme.ink;
-    ctx.lineWidth = 2.1;
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Crisp cream parcel tape cross
-    ctx.strokeStyle = '#FFFBEB';
-    ctx.lineWidth = 1.7;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, -h / 2 + 2);
-    ctx.lineTo(0, h / 2 - 2);
-    ctx.moveTo(-w / 2 + 2, 0);
-    ctx.lineTo(w / 2 - 2, 0);
-    ctx.stroke();
-  } else if (kind === 'raw') {
-    // Plump rounded Timber/Ingot Cylinder (14x10, rx=4.5) with Freight dark-steel frame pairing
-    const w = 14;
-    const h = 10;
-    ctx.fillStyle = '#C2410C';
-    ctx.strokeStyle = theme.freightFrame || theme.ink;
-    ctx.lineWidth = 2.1;
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 4.5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Bright circular end-grain cap
-    ctx.fillStyle = '#FDBA74';
-    ctx.beginPath();
-    ctx.arc(3.2, 0, 2.7, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'airport') {
-    // Plump circular badge in pal.airportAccent with crisp white miniature Airplane silhouette (45 deg NE)
-    const badgeR = 7.2;
-    ctx.fillStyle = theme.airportAccent || (isNight ? '#38BDF8' : '#0284C7');
-    ctx.strokeStyle = theme.stationFill;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, badgeR, 0, Math.PI * 2);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(-size, -size, size * 2, size * 2, 2.5);
+    } else {
+      ctx.rect(-size, -size, size * 2, size * 2);
+    }
     ctx.fill();
     ctx.stroke();
 
-    ctx.save();
-    ctx.rotate(Math.PI / 4);
-    ctx.scale(0.56, 0.56);
-    ctx.fillStyle = '#FFFFFF';
-    drawAirplaneSilhouette(ctx);
-    ctx.fill();
-    ctx.restore();
-  } else if (kind === 'venue') {
-    // Plump rounded silhouette matching tok.targetVenueKind in VENUE_META color with pal.stationFill outline
-    const venueKind =
-      tok?.targetVenueKind || tok?.venueKind || inferVenueKindFromColor(tok?.crestColor) || 'duomo';
-    const venueColor = getVenueColor(venueKind, isNight);
-    drawVenueGlyph(ctx, venueKind, venueColor, theme.stationFill, 0.78, true);
-  } else if (kind === 'commuter') {
-    // Plump rounded Meeple in pal.ink with crisp contrast outline
-    drawMeeple(ctx, theme.ink, theme.stationFill, 1.5);
-  } else if (kind === 'local') {
-    // Plump rounded Meeple in #EA580C with crisp white inner dot
-    drawMeeple(ctx, '#EA580C', theme.stationFill, 1.5);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(0, 2.5, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'intercity') {
-    // Plump rounded Meeple in tok.crestColor with crisp white outline
-    drawMeeple(ctx, tok.crestColor || '#2563EB', '#FFFFFF', 1.6);
+    // Crisp paper-white cutout of targetShape inside
+    drawShape(ctx, shape, 0, 0, size * 0.56, '#FFFDF9', null, 0);
   } else {
-    drawShape(ctx, tok?.targetShape || 'circle', 0, 0, 4.5, theme.ink, null, 1);
+    // Crisp solid ink Mini Metro passenger shape
+    drawShape(ctx, shape, 0, 0, 5.2, theme.ink, null, 0);
   }
 
   ctx.restore();
 }
 
-function drawRoundedTriangle(ctx, x, y, r) {
-  const pts = [];
-  for (let i = 0; i < 3; i++) {
-    const ang = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-    pts.push({ x: x + Math.cos(ang) * r, y: y + Math.sin(ang) * r });
-  }
-  const cr = 0.18;
-  ctx.beginPath();
-  for (let i = 0; i < 3; i++) {
-    const pPrev = pts[(i + 2) % 3];
-    const pCurr = pts[i];
-    const pNext = pts[(i + 1) % 3];
-    const aX = pCurr.x + (pPrev.x - pCurr.x) * cr;
-    const aY = pCurr.y + (pPrev.y - pCurr.y) * cr;
-    const bX = pCurr.x + (pNext.x - pCurr.x) * cr;
-    const bY = pCurr.y + (pNext.y - pCurr.y) * cr;
-    if (i === 0) ctx.moveTo(aX, aY);
-    else ctx.lineTo(aX, aY);
-    ctx.quadraticCurveTo(pCurr.x, pCurr.y, bX, bY);
-  }
-  ctx.closePath();
-}
-
 export function drawRimProgress(ctx, st, r, pal, isNight) {
-  const rimR = r + (st.isInterchange ? 7.5 : 4.5);
-
-  // Calm steady amber rim ring when resource or factory stockpile is full
-  if (
-    (st.kind === 'resource' || st.kind === 'factory') &&
-    Array.isArray(st.queue) &&
-    st.capacity > 0 &&
-    st.queue.length >= st.capacity
-  ) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(st.x, st.y, rimR, 0, Math.PI * 2);
-    ctx.strokeStyle = isNight ? 'rgba(250, 204, 21, 0.42)' : 'rgba(217, 119, 6, 0.45)';
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Hamlet / Town segmented amber/gold goodsProgress arc
-  if (st.kind === 'settlement' && typeof st.goodsTarget === 'number' && st.goodsTarget > 0) {
-    const total = st.goodsTarget;
-    const filled = Math.min(total, st.goodsProgress || 0);
-    const gap = 0.16;
-    const segSpan = (Math.PI * 2 - total * gap) / total;
-    const startBase = -Math.PI / 2 + gap * 0.5;
-
-    ctx.save();
-    ctx.lineWidth = 3.0;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < total; i++) {
-      const a0 = startBase + i * (segSpan + gap);
-      const a1 = a0 + segSpan;
-      ctx.beginPath();
-      ctx.arc(st.x, st.y, rimR, a0, a1);
-      ctx.strokeStyle =
-        i < filled
-          ? isNight
-            ? '#FACC15'
-            : '#D97706'
-          : isNight
-          ? 'rgba(148, 163, 184, 0.22)'
-          : 'rgba(110, 106, 97, 0.22)';
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Factory segmented terracotta input dots + smooth radial conversion arc
-  if (st.kind === 'factory') {
-    const maxInput = CONFIG.FACTORY_INPUT_MAX || 6;
-    const filledInput = Math.min(maxInput, st.inputBuffer || 0);
-    const frac = Math.max(0, Math.min(1, st.processProgress || 0));
-
-    ctx.save();
-    // Smooth conversion progress arc
-    if (frac > 0.01) {
-      ctx.beginPath();
-      ctx.arc(st.x, st.y, rimR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-      ctx.strokeStyle = isNight ? '#FACC15' : '#D97706';
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    }
-
-    // Segmented terracotta input dots around upper arc
-    const dotSpread = Math.PI * 0.9;
-    const dotStart = -Math.PI / 2 - dotSpread * 0.5;
-    for (let i = 0; i < maxInput; i++) {
-      const ang = dotStart + (i / (maxInput - 1)) * dotSpread;
-      const dx = st.x + Math.cos(ang) * (rimR + 4.5);
-      const dy = st.y + Math.sin(ang) * (rimR + 4.5);
-      ctx.beginPath();
-      ctx.arc(dx, dy, 2.3, 0, Math.PI * 2);
-      ctx.fillStyle =
-        i < filledInput
-          ? '#EA580C'
-          : isNight
-          ? 'rgba(148, 163, 184, 0.28)'
-          : 'rgba(110, 106, 97, 0.25)';
-      ctx.fill();
-      if (i < filledInput) {
-        ctx.strokeStyle = pal.stationFill;
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
+  // v7: Factories now use the standard overflow warning ring instead of legacy inputBuffer dots.
+  // Preserve exported hook cleanly for backward compatibility.
+  void ctx;
+  void st;
+  void r;
+  void pal;
+  void isNight;
 }
 
 function getStationTitle(st) {
   if (!st?.name) return '';
-  if (st.kind === 'airport' && st.airportCode) {
+  if (st.airportCode) {
     return `${st.name} (${st.airportCode})`;
   }
   return st.name;
 }
 
 function getStationSubtitle(st) {
-  if (st.kind === 'settlement') {
-    const tier = st.tier || (st.subtype === 'city' ? 3 : st.subtype === 'town' ? 2 : 1);
-    if (tier >= 3) return 'City';
-    const role = tier === 2 ? 'Town' : 'Hamlet';
-    if (typeof st.goodsTarget === 'number' && st.goodsTarget > 0) {
-      return `${role} · ${st.goodsProgress || 0}/${st.goodsTarget} Goods`;
-    }
-    return role;
-  }
-  if (st.kind === 'resource') {
-    return st.subtype === 'mine' ? 'Mine' : 'Forest';
-  }
   if (st.kind === 'factory') {
-    return 'Factory';
+    return 'Factory · Freight Crates';
   }
-  if (st.kind === 'airport') {
+  if (st.airportCode) {
     const cargoBonus = CONFIG.AIRPORT_GOODS_SCORE ?? 3;
-    return `Airport · +${cargoBonus} Air Cargo`;
+    return `Airport · +${cargoBonus} Crate Bonus`;
   }
-  if (st.kind === 'venue') {
-    const venueKind = st.venueKind || st.subtype;
-    return CONFIG.VENUE_META?.[venueKind]?.label || 'Landmark';
+  if (st.venueKind) {
+    return CONFIG.VENUE_META?.[st.venueKind]?.label || 'Landmark';
   }
   return '';
 }
@@ -1108,7 +1216,7 @@ function drawHoverLabel(ctx, st, r, pal, isNight) {
   const w = Math.max(titleW, subW) + 18;
   const h = sub ? 27 : 18;
   const x = st.x;
-  const y = st.y + r + 22;
+  const y = st.y + r + (st.airportCode ? 28 : 22);
 
   ctx.fillStyle = pal.stationFill;
   ctx.strokeStyle = isNight ? 'rgba(241, 245, 249, 0.25)' : 'rgba(35, 38, 41, 0.22)';
@@ -1144,7 +1252,7 @@ export function drawStations(ctx, state, pal) {
     const popScale = hoverScale + (st.pulse || 0) * 0.32;
     const r = CONFIG.STATION_RADIUS * popScale;
 
-    // Overflow radial warning ring
+    // Overflow radial warning ring (applies to both passenger stations and factories)
     if (st.overflowTimer > 0) {
       const frac = Math.min(1, st.overflowTimer / CONFIG.OVERFLOW_DURATION);
       const warnR = r + (st.isInterchange ? 12 : 9);
@@ -1179,7 +1287,7 @@ export function drawStations(ctx, state, pal) {
     if (st.isInterchange) {
       ctx.save();
       ctx.beginPath();
-      ctx.arc(st.x, st.y, r + 4.2, 0, Math.PI * 2);
+      ctx.arc(st.x, st.y, r + 4.8, 0, Math.PI * 2);
       ctx.strokeStyle = pal.ink;
       ctx.lineWidth = 2.4;
       ctx.stroke();
@@ -1188,71 +1296,19 @@ export function drawStations(ctx, state, pal) {
 
     // Bold Geometric Station Node
     ctx.save();
-    ctx.fillStyle = pal.stationFill;
-    ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 3.2;
-    ctx.lineJoin = 'round';
-
-    if (st.kind === 'settlement') {
-      const tier = st.tier || (st.subtype === 'city' ? 3 : st.subtype === 'town' ? 2 : 1);
-      if (tier >= 3) {
-        // City: Bold Double-Ring Hub (r * 1.18) with thick inner crestColor ring (lineWidth = 4.2)
-        const hubR = r * 1.18;
-        ctx.beginPath();
-        ctx.arc(st.x, st.y, hubR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(st.x, st.y, Math.max(4, hubR - 5.5), 0, Math.PI * 2);
-        ctx.strokeStyle = st.crestColor || '#2563EB';
-        ctx.lineWidth = 4.2;
-        ctx.stroke();
-      } else if (tier === 2) {
-        // Town: Crisp Rounded Square (r * 1.02, rx = 5)
-        const s = r * 1.02;
-        ctx.beginPath();
-        ctx.roundRect(st.x - s, st.y - s, s * 2, s * 2, 5);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        // Hamlet: Crisp Circle (r)
-        ctx.beginPath();
-        ctx.arc(st.x, st.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else if (st.kind === 'resource') {
-      // Resource Site: Bold Equilateral Rounded Triangle
-      drawRoundedTriangle(ctx, st.x, st.y + 1, r * 1.16);
-      ctx.fill();
-      ctx.stroke();
-
-      if (st.subtype === 'mine') {
-        // Slate inner diamond/pick emblem
-        ctx.fillStyle = '#64748B';
-        ctx.beginPath();
-        ctx.moveTo(st.x, st.y - 4.5);
-        ctx.lineTo(st.x + 5, st.y + 1.5);
-        ctx.lineTo(st.x, st.y + 6.5);
-        ctx.lineTo(st.x - 5, st.y + 1.5);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        // Forest deep green inner emblem
-        ctx.fillStyle = '#16A34A';
-        drawRoundedTriangle(ctx, st.x, st.y + 2, r * 0.46);
-        ctx.fill();
-      }
-    } else if (st.kind === 'factory') {
-      // Factory: Bold Sawtooth-Top Square silhouette (r * 1.08) in pal.ink + terracotta accent
-      const s = r * 1.08;
+    if (st.kind === 'factory') {
+      // Factory: Bold Sawtooth-Roof Square silhouette (r * 1.06) in pal.ink + terracotta accent bar
+      const s = r * 1.06;
+      ctx.fillStyle = pal.stationFill;
+      ctx.strokeStyle = pal.ink;
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.roundRect(st.x - s, st.y - s, s * 2, s * 2, 4);
       ctx.fill();
       ctx.stroke();
 
-      // Sawtooth silhouette inside
+      // Sawtooth roof silhouette inside
       ctx.fillStyle = pal.ink;
       ctx.beginPath();
       ctx.moveTo(st.x - s * 0.62, st.y + s * 0.46);
@@ -1267,53 +1323,39 @@ export function drawStations(ctx, state, pal) {
       ctx.fill();
 
       // Warm industrial terracotta accent bar
-      ctx.fillStyle = '#EA580C';
+      ctx.fillStyle = isNight ? '#F97316' : '#EA580C';
       ctx.fillRect(st.x - s * 0.62, st.y + s * 0.28, s * 1.24, s * 0.22);
-    } else if (st.kind === 'airport') {
-      // Airport: Bold bordered node (r * 1.12) with inner aviation accent ring & 45 deg NE Airplane
-      const nodeR = r * 1.12;
-      ctx.beginPath();
-      ctx.arc(st.x, st.y, nodeR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(st.x, st.y, Math.max(4, nodeR - 4.2), 0, Math.PI * 2);
-      ctx.strokeStyle = pal.airportAccent || (isNight ? '#38BDF8' : '#0284C7');
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      ctx.save();
-      ctx.translate(st.x, st.y);
-      ctx.rotate(Math.PI / 4);
-      const planeScale = nodeR / 18;
-      ctx.scale(planeScale, planeScale);
-      ctx.fillStyle = pal.ink;
-      drawAirplaneSilhouette(ctx);
-      ctx.fill();
-      ctx.restore();
-    } else if (st.kind === 'venue') {
-      // Venue: Bold bordered geometric node (r * 1.08) enclosing crisp Mini Metro landmark glyph
-      const nodeR = r * 1.08;
-      ctx.beginPath();
-      ctx.arc(st.x, st.y, nodeR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      const venueKind = st.venueKind || st.subtype || 'duomo';
-      const venueColor = getVenueColor(venueKind, isNight);
-      const glyphScale = nodeR / 17.28;
-      ctx.save();
-      ctx.translate(st.x, st.y);
-      drawVenueGlyph(ctx, venueKind, venueColor, pal.stationFill, glyphScale, false);
-      ctx.restore();
     } else {
-      drawShape(ctx, st.shape, st.x, st.y, r, pal.stationFill, pal.ink, 3.2);
+      // Passenger station: crisp Mini Metro geometric shape
+      const shape = st.shape || 'circle';
+      drawShape(ctx, shape, st.x, st.y, r, pal.stationFill, pal.ink, 3.2);
+
+      // Subtle aviation accent dot + crisp airport code tag for Airports ('cross')
+      if (st.airportCode) {
+        const accent = pal.airportAccent || (isNight ? '#38BDF8' : '#0284C7');
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, Math.max(2.6, r * 0.21), 0, Math.PI * 2);
+        ctx.fill();
+
+        const tagY = st.y + r + 9.5;
+        ctx.font = '800 8px "Inter", "Helvetica Neue", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3.0;
+        ctx.strokeStyle = pal.bg;
+        ctx.strokeText(st.airportCode, st.x, tagY);
+        ctx.fillStyle = accent;
+        ctx.fillText(st.airportCode, st.x, tagY);
+      } else if (st.venueKind) {
+        // Subtle landmark center dot for iconic venues (Duomo, San Siro, Fiera, Politecnico)
+        ctx.fillStyle = getVenueColor(st.venueKind, isNight);
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, Math.max(2.2, r * 0.16), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
-
-    // Rim progress arcs & factory input dots
-    drawRimProgress(ctx, st, r, pal, isNight);
 
     // Dynamic track-free waiting queue
     if (st.queue && st.queue.length > 0) {
@@ -1324,8 +1366,8 @@ export function drawStations(ctx, state, pal) {
       const px = -uy;
       const py = ux;
       const cols = 4;
-      const spacing = 17;
-      const startDist = r + 16;
+      const spacing = 16.5;
+      const startDist = r + 15.5;
       const rowCount = Math.ceil(st.queue.length / cols);
 
       for (let i = 0; i < st.queue.length; i++) {
@@ -1339,7 +1381,7 @@ export function drawStations(ctx, state, pal) {
         ctx.save();
         ctx.fillStyle = pal.queueHalo;
         ctx.beginPath();
-        ctx.arc(tx, ty, 9.5, 0, Math.PI * 2);
+        ctx.arc(tx, ty, 8.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
@@ -1425,14 +1467,18 @@ function drawExpressUnit(ctx, x, y, angle, lineColor, isLead, cargoSlice, hovere
     ctx.closePath();
     ctx.fill();
   } else {
-    // 3 crisp circular passenger windows
+    // 3 passenger slots showing carried targetShape in crisp white
     const pipXs = [-6.5, 0, 6.5];
     for (let i = 0; i < 3; i++) {
-      const occupied = i < cargoSlice.length;
-      ctx.beginPath();
-      ctx.arc(pipXs[i], 0, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = occupied ? '#FFFFFF' : 'rgba(255, 255, 255, 0.28)';
-      ctx.fill();
+      const tok = cargoSlice[i];
+      if (tok) {
+        drawShape(ctx, tok.targetShape || 'circle', pipXs[i], 0, 2.5, '#FFFFFF', null, 0);
+      } else {
+        ctx.beginPath();
+        ctx.arc(pipXs[i], 0, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -1504,7 +1550,7 @@ function drawFreightUnit(ctx, x, y, angle, lineColor, isLead, cargoSlice, hovere
     for (let i = 0; i < 3; i++) {
       const tok = cargoSlice[i];
       if (tok) {
-        drawTokenIcon(ctx, tok, slotXs[i], 0, 0.36, pal);
+        drawTokenIcon(ctx, tok, slotXs[i], 0, 0.4, pal);
       }
     }
   }
@@ -1641,7 +1687,18 @@ export function drawFX(ctx, state, pal) {
   // Parabolic boarding/delivery token hops
   if (fx.hops && fx.hops.length > 0) {
     for (const h of fx.hops) {
-      drawTokenIcon(ctx, { kind: h.tokenKind, crestColor: h.color }, h.x, h.y, 1.0, pal);
+      const hopShape =
+        h.targetShape ||
+        (CONFIG.STATION_SHAPES?.includes(h.color) ? h.color : null) ||
+        'circle';
+      drawTokenIcon(
+        ctx,
+        { kind: h.tokenKind, targetShape: hopShape, crestColor: h.color },
+        h.x,
+        h.y,
+        1.0,
+        pal
+      );
     }
   }
 
@@ -1881,11 +1938,14 @@ export function renderGame(ctx, state) {
     : state.river?.points?.length
     ? [state.river]
     : [];
-  // Two-pass water rendering so river confluences & lake mouths merge seamlessly
-  drawLakes(ctx, state.lakes, pal.riverHalo, true);
-  drawRivers(ctx, rivers, pal.riverHalo, 12);
-  drawLakes(ctx, state.lakes, pal.river, false);
-  drawRivers(ctx, rivers, pal.river, 0);
+  const riverStroke = pal.riverStroke || pal.riverHalo;
+  const riverFill = pal.riverFill || pal.river;
+  // Pass 1: Unified shoreline outline (lakes + rivers)
+  drawLakes(ctx, state.lakes, riverStroke, riverStroke, 6);
+  drawRivers(ctx, rivers, riverStroke, 6);
+  // Pass 2: Unified interior water fill (lakes + rivers) — zero seam between lake and river
+  drawLakes(ctx, state.lakes, riverFill);
+  drawRivers(ctx, rivers, riverFill, 0);
   drawCanals(ctx, state.canals, pal);
   drawWatermarks(ctx, state.watermarks, pal);
 

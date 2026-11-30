@@ -21,6 +21,10 @@ export const CONFIG = {
   LINE_NAMES: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal', 'Express'],
   MAX_LINES: 7,
 
+  STATION_SHAPES: ['circle', 'triangle', 'square', 'pentagon', 'star', 'diamond', 'cross'],
+  CORE_SHAPES: ['circle', 'triangle', 'square'],
+  RARE_SHAPES: ['pentagon', 'star', 'diamond', 'cross'],
+
   AIRPORT_CAPACITY: 12,
   AIRPORT_FLIGHT_INTERVAL: 38.0,
   AIRPORT_GOODS_SCORE: 3,
@@ -50,7 +54,7 @@ export const CONFIG = {
   OVERFLOW_DRAIN_RATE: 1.35,
 
   EXPRESS_SPEED: 155,
-  FREIGHT_SPEED: 100,
+  FREIGHT_SPEED: 95,
   EXPRESS_HILL_MULT: 0.60,
   FREIGHT_HILL_MULT: 0.90,
   TRAIN_DWELL_TIME: 0.75,
@@ -73,6 +77,10 @@ export const CONFIG = {
   INTERCHANGE_CAPACITY_BONUS: 6,
   INTERCHANGE_DWELL_MULT: 0.4,
 
+  FACTORY_CAPACITY: 8,
+  FACTORY_SPAWN_INTERVAL: 13.5,
+  FREIGHT_UPGRADE_TARGET: 8,
+  FREIGHT_GOODS_SCORE: 2,
   FACTORY_PROCESS_TIME: 3.5,
   FACTORY_INPUT_MAX: 6,
 
@@ -138,12 +146,12 @@ export const MAPS = {
   milano: {
     id: 'milano',
     name: 'Milano',
-    subtitle: 'Metro · Passante · 3 Airports',
+    subtitle: 'Shapes · Freight · 3 Airports',
     maxLines: 7,
     unlockedLines: 3,
     spawnInterval: 46.0,
-    lineCodes: ['M1', 'M2', 'M3', 'M4', 'M5', 'S', 'MXP'],
-    lineNames: ['M1 Red', 'M2 Green', 'M3 Yellow', 'M4 Blue', 'M5 Lilac', 'S Passante', 'MXP Express'],
+    lineCodes: ['', '', '', '', '', '', ''],
+    lineNames: ['', '', '', '', '', '', ''],
     lineColorsDay: ['#E2231A', '#00843D', '#F2A900', '#0033A0', '#A77BCA', '#0097A7', '#9F1239'],
     lineColorsNight: ['#FF4B42', '#22C55E', '#FACC15', '#3B82F6', '#C084FC', '#22D3EE', '#FB7185'],
     starterInventory: { express: 1, freight: 1, car: 1, bridge: 3, doubleTrack: 1, tunnel: 2, interchange: 0 },
@@ -156,7 +164,7 @@ export const MAPS = {
     unlockedLines: 3,
     spawnInterval: 48.0,
     lineCodes: ['', '', '', '', '', ''],
-    lineNames: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal'],
+    lineNames: ['', '', '', '', '', ''],
     lineColorsDay: ['#D94E34', '#2563EB', '#EAB308', '#16A34A', '#9333EA', '#0891B2'],
     lineColorsNight: ['#FF5A3D', '#3B82F6', '#FACC15', '#22C55E', '#A855F7', '#06B6D4'],
     starterInventory: { express: 1, freight: 1, car: 1, bridge: 2, doubleTrack: 1, tunnel: 2, interchange: 0 },
@@ -166,9 +174,13 @@ export const MAPS = {
 export const THEMES = {
   day: {
     bg: '#F4F1EA',
-    river: '#8FBAD0',
-    riverHalo: '#DAE9F0',
-    canal: 'rgba(104, 160, 188, 0.62)',
+    riverFill: '#C5E6F5',
+    riverStroke: '#6CB4D8',
+    river: '#C5E6F5',
+    riverHalo: '#6CB4D8',
+    canalFill: '#CBE8F5',
+    canalStroke: '#7ABBD9',
+    canal: '#7ABBD9',
     watermark: 'rgba(54, 78, 96, 0.16)',
     airportAccent: '#0284C7',
     hillFill: 'rgba(175, 163, 140, 0.14)',
@@ -177,6 +189,10 @@ export const THEMES = {
     mountainInner: 'rgba(116, 108, 98, 0.22)',
     mountainPeak: 'rgba(98, 91, 82, 0.30)',
     mountainRidge: 'rgba(78, 72, 65, 0.46)',
+    mountainFacetLight: '#E3DFD6',
+    mountainFacetDark: '#CFC9BC',
+    mountainStroke: '#ACA596',
+    mountainSnow: '#F6F4EE',
     freightFrame: '#1E293B',
     ink: '#232629',
     stationFill: '#FFFDF9',
@@ -189,9 +205,13 @@ export const THEMES = {
   },
   night: {
     bg: '#161A22',
-    river: '#1B2B3E',
-    riverHalo: '#23364C',
-    canal: 'rgba(62, 118, 166, 0.56)',
+    riverFill: '#1D334A',
+    riverStroke: '#4A89B8',
+    river: '#1D334A',
+    riverHalo: '#4A89B8',
+    canalFill: '#1B3045',
+    canalStroke: '#3D76A3',
+    canal: '#3D76A3',
     watermark: 'rgba(148, 179, 206, 0.14)',
     airportAccent: '#38BDF8',
     hillFill: 'rgba(255, 255, 255, 0.035)',
@@ -200,6 +220,10 @@ export const THEMES = {
     mountainInner: 'rgba(148, 163, 184, 0.11)',
     mountainPeak: 'rgba(203, 213, 225, 0.16)',
     mountainRidge: 'rgba(226, 232, 240, 0.30)',
+    mountainFacetLight: '#283244',
+    mountainFacetDark: '#1E2635',
+    mountainStroke: '#475569',
+    mountainSnow: '#64748B',
     freightFrame: '#0F172A',
     ink: '#F1F5F9',
     stationFill: '#1E2430',
@@ -242,9 +266,9 @@ export function getLineCode(state, lineId) {
 export function getLineName(state, lineId) {
   const mapCfg = getMapConfig(state);
   const names = mapCfg.lineNames || [];
-  if (names.length === 0) return `Line ${Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) + 1 : 1}`;
+  if (names.length === 0) return '';
   const idx = Number.isFinite(lineId) ? Math.abs(Math.floor(lineId)) % names.length : 0;
-  return names[idx] || `Line ${idx + 1}`;
+  return names[idx] === '' ? '' : names[idx] || '';
 }
 
 const HIGH_SCORES_STORAGE_KEY = 'minirail-best-scores';
@@ -319,7 +343,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
   const lines = Array.from({ length: mapCfg.maxLines }, (_, idx) => ({
     id: idx,
     code: mapCfg.lineCodes[idx] || '',
-    name: mapCfg.lineNames[idx] || `Line ${idx + 1}`,
+    name: mapCfg.lineNames[idx] === '' ? '' : mapCfg.lineNames[idx] || '',
     color: mapCfg.lineColorsDay[idx],
     stations: [],
     isLoop: false,
@@ -350,6 +374,8 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     deliveriesPassengers: 0,
     deliveriesCargo: 0,
     deliveriesGoods: 0,
+    freightMilestoneProgress: 0,
+    freightMilestonesEarned: 0,
     citiesGrown: 0,
     bestScore: highScores[resolvedMapId] || 0,
 
@@ -400,7 +426,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     // Onboarding
     onboarding: {
       freightLineBuilt: false,
-      starterIds: { cityId: 1, townId: 2, resourceId: 3, factoryId: 4 },
+      starterIds: { circleId: 1, triangleId: 2, squareId: 3, factoryId: 4 },
     },
 
     // FX

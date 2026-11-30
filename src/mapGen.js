@@ -536,157 +536,221 @@ export function buildOctilinearPoints(ax, ay, bx, by, water, hills, context = nu
   return scoreCandidate(cand1) <= scoreCandidate(cand2) ? cand1 : cand2;
 }
 
-function catmullRomSpline(control, stepsPerSeg = 14) {
-  const points = [];
-  for (let i = 0; i < control.length - 1; i++) {
-    const p0 = control[Math.max(0, i - 1)];
-    const p1 = control[i];
-    const p2 = control[i + 1];
-    const p3 = control[Math.min(control.length - 1, i + 2)];
-    for (let s = 0; s < stepsPerSeg; s++) {
-      const t = s / stepsPerSeg;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const x =
-        0.5 *
-        (2 * p1.x +
-          (-p0.x + p2.x) * t +
-          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const y =
-        0.5 *
-        (2 * p1.y +
-          (-p0.y + p2.y) * t +
-          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
-      points.push({ x, y });
+function lerpPoint(a, b, t) {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  };
+}
+
+function buildOctilinearPolyline(waypoints, rng) {
+  if (!Array.isArray(waypoints) || waypoints.length < 2) return waypoints || [];
+  const raw = [{ x: Math.round(waypoints[0].x), y: Math.round(waypoints[0].y) }];
+
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = raw[raw.length - 1];
+    const b = { x: Math.round(waypoints[i + 1].x), y: Math.round(waypoints[i + 1].y) };
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (absX === 0 && absY === 0) continue;
+
+    if (absX > 0 && absY > 0 && absX !== absY) {
+      const diag = Math.min(absX, absY);
+      const sx = Math.sign(dx);
+      const sy = Math.sign(dy);
+      const diagFirst = (i % 2 === 0) !== (rng && rng() < 0.35);
+      const elbow = diagFirst
+        ? { x: a.x + sx * diag, y: a.y + sy * diag }
+        : { x: b.x - sx * diag, y: b.y - sy * diag };
+      raw.push(elbow);
     }
+    raw.push(b);
   }
-  points.push(control[control.length - 1]);
-  return points;
+
+  // Deduplicate identical or strictly collinear interior points
+  const clean = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    const p = raw[i];
+    const prev = clean[clean.length - 1];
+    if (p.x === prev.x && p.y === prev.y) continue;
+    if (clean.length >= 2) {
+      const pp = clean[clean.length - 2];
+      const dx1 = Math.sign(prev.x - pp.x);
+      const dy1 = Math.sign(prev.y - pp.y);
+      const dx2 = Math.sign(p.x - prev.x);
+      const dy2 = Math.sign(p.y - prev.y);
+      if (dx1 === dx2 && dy1 === dy2) {
+        clean[clean.length - 1] = p;
+        continue;
+      }
+    }
+    clean.push(p);
+  }
+  return clean;
 }
 
 function generateRiver(rng, opts = {}) {
-  const control = [];
-  const xStart = opts.xStart ?? -1350;
-  const xEnd = opts.xEnd ?? 1350;
-  const segments = opts.segments ?? 9;
-  const baseTilt = opts.baseTilt ?? (rng() - 0.5) * 260;
-  const amp = opts.amp ?? (95 + rng() * 55);
+  const xStart = Math.round(opts.xStart ?? -1350);
+  const xEnd = Math.round(opts.xEnd ?? 1350);
+  const segments = opts.segments ?? 5;
+  const baseTilt = opts.baseTilt ?? (rng() - 0.5) * 240;
+  const amp = opts.amp ?? (90 + rng() * 55);
   const yOffset = opts.yOffset ?? 0;
-  const freq = opts.freq ?? 2.2;
+  const freq = opts.freq ?? 1.8;
   const phase = rng() * Math.PI * 2;
 
+  const waypoints = [];
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
-    const x = xStart + (xEnd - xStart) * t;
-    const wave = Math.sin(t * Math.PI * freq + phase) * amp;
-    const y = yOffset + baseTilt * (t - 0.5) + wave + (rng() - 0.5) * 40;
-    control.push({ x, y });
+    const x = Math.round(xStart + (xEnd - xStart) * t);
+    let y;
+    if (i === 0 && typeof opts.yStart === 'number') {
+      y = Math.round(opts.yStart);
+    } else if (i === segments && typeof opts.yEnd === 'number') {
+      y = Math.round(opts.yEnd);
+    } else {
+      const wave = Math.sin(t * Math.PI * freq + phase) * amp;
+      y = Math.round(yOffset + baseTilt * (t - 0.5) + wave + (rng() - 0.5) * 30);
+    }
+    waypoints.push({ x, y });
   }
 
-  return { points: catmullRomSpline(control, 14), halfWidth: opts.halfWidth ?? 25 };
+  return { points: buildOctilinearPolyline(waypoints, rng), halfWidth: opts.halfWidth ?? 25 };
 }
 
 function generateTributaryRiver(rng, mainRiver, fromTop = true) {
-  const joinIdx = Math.floor(mainRiver.points.length * (0.42 + rng() * 0.2));
-  const joinPt = mainRiver.points[Math.max(0, Math.min(mainRiver.points.length - 1, joinIdx))];
+  const pts = mainRiver.points;
+  const segIdx = Math.max(
+    0,
+    Math.min(pts.length - 2, Math.floor((pts.length - 1) * (0.38 + rng() * 0.24)))
+  );
+  const joinPt = {
+    x: Math.round((pts[segIdx].x + pts[segIdx + 1].x) * 0.5),
+    y: Math.round((pts[segIdx].y + pts[segIdx + 1].y) * 0.5),
+  };
   const sign = fromTop ? -1 : 1;
-  const startX = joinPt.x - (360 + rng() * 340);
-  const startY = sign * (720 + rng() * 140);
+  const startX = Math.round(joinPt.x - (320 + rng() * 320));
+  const startY = Math.round(sign * (720 + rng() * 120));
+  const midX = Math.round((startX + joinPt.x) * 0.5 + (rng() - 0.5) * 100);
+  const midY = Math.round((startY + joinPt.y) * 0.5 + sign * 35);
 
-  const control = [];
-  const steps = 5;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const x = startX + (joinPt.x - startX) * t + Math.sin(t * Math.PI * 1.5) * (rng() - 0.5) * 90;
-    const y = startY + (joinPt.y - startY) * t + Math.cos(t * Math.PI) * 35 * sign;
-    control.push({ x, y });
-  }
-  return { points: catmullRomSpline(control, 12), halfWidth: 20 };
+  const waypoints = [
+    { x: startX, y: startY },
+    { x: midX, y: midY },
+    joinPt,
+  ];
+  return { points: buildOctilinearPolyline(waypoints, rng), halfWidth: 20 };
 }
 
 function createLake(id, x, y, rx, ry, rng) {
-  const verts = 28;
-  const p1 = rng() * Math.PI * 2;
-  const p2 = rng() * Math.PI * 2;
-  const rot = (rng() - 0.5) * 0.8;
-  const cos = Math.cos(rot);
-  const sin = Math.sin(rot);
-  const points = [];
-  const haloPoints = [];
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const halfW = Math.round(rx);
+  const halfH = Math.round(ry);
+  const maxC = Math.max(12, Math.floor(Math.min(halfW, halfH) * 0.52));
+  const minC = Math.max(10, Math.floor(Math.min(halfW, halfH) * 0.28));
+  const pickChamfer = () => Math.round(minC + rng() * (maxC - minC));
 
-  for (let i = 0; i < verts; i++) {
-    const theta = (i / verts) * Math.PI * 2;
-    const lobe = 1 + 0.16 * Math.sin(2 * theta + p1) + 0.10 * Math.cos(3 * theta + p2);
-    const lx = Math.cos(theta) * rx * lobe;
-    const ly = Math.sin(theta) * ry * lobe;
-    const wx = x + lx * cos - ly * sin;
-    const wy = y + lx * sin + ly * cos;
-    points.push({ x: wx, y: wy });
+  const cTL = pickChamfer();
+  const cTR = pickChamfer();
+  const cBR = pickChamfer();
+  const cBL = pickChamfer();
 
-    const hlx = Math.cos(theta) * (rx * lobe + 14);
-    const hly = Math.sin(theta) * (ry * lobe + 14);
-    haloPoints.push({
-      x: x + hlx * cos - hly * sin,
-      y: y + hlx * sin + hly * cos,
-    });
-  }
+  // Strictly octilinear (0° / 45° / 90°) chamfered basin polygon matching Milano lakes
+  const points = [
+    { x: cx - halfW + cTL, y: cy - halfH },
+    { x: cx + halfW - cTR, y: cy - halfH },
+    { x: cx + halfW, y: cy - halfH + cTR },
+    { x: cx + halfW, y: cy + halfH - cBR },
+    { x: cx + halfW - cBR, y: cy + halfH },
+    { x: cx - halfW + cBL, y: cy + halfH },
+    { x: cx - halfW, y: cy + halfH - cBL },
+    { x: cx - halfW, y: cy - halfH + cTL },
+  ];
 
-  return { id, x, y, rx, ry, points, haloPoints };
+  return { id, x: cx, y: cy, rx: halfW, ry: halfH, points, haloPoints: [] };
 }
 
 function createMountainMassif(id, x, y, rx, ry, angle, rng) {
-  const verts = 11 + Math.floor(rng() * 4);
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const outerPoly = [];
-  const innerPoly = [];
-  const peakPoly = [];
+  // Clean angular footprint polygon used for tunnel detection and station clearance
+  const outerPoly = [
+    { x: x - rx * 0.72, y: y - ry },
+    { x: x + rx * 0.72, y: y - ry },
+    { x: x + rx, y: y - ry * 0.2 },
+    { x: x + rx * 0.88, y: y + ry * 0.65 },
+    { x: x + rx * 0.56, y: y + ry },
+    { x: x - rx * 0.56, y: y + ry },
+    { x: x - rx * 0.88, y: y + ry * 0.65 },
+    { x: x - rx, y: y - ry * 0.2 },
+  ];
 
-  const peakOffX = (rng() - 0.5) * rx * 0.18;
-  const peakOffY = (rng() - 0.5) * ry * 0.18;
+  const peakCount = rx >= 150 ? 3 : 2;
+  const peakSpecs =
+    peakCount === 3
+      ? [
+          {
+            ox: -rx * (0.44 + rng() * 0.08),
+            oy: ry * (0.34 + rng() * 0.12),
+            w: rx * (0.32 + rng() * 0.06),
+            h: ry * (0.92 + rng() * 0.16),
+            snowRatio: 0.32 + rng() * 0.04,
+          },
+          {
+            ox: (rng() - 0.5) * rx * 0.12,
+            oy: ry * (0.44 + rng() * 0.12),
+            w: rx * (0.40 + rng() * 0.06),
+            h: ry * (1.18 + rng() * 0.18),
+            snowRatio: 0.34 + rng() * 0.04,
+          },
+          {
+            ox: rx * (0.44 + rng() * 0.08),
+            oy: ry * (0.32 + rng() * 0.12),
+            w: rx * (0.32 + rng() * 0.06),
+            h: ry * (0.88 + rng() * 0.16),
+            snowRatio: 0.30 + rng() * 0.05,
+          },
+        ]
+      : [
+          {
+            ox: -rx * (0.28 + rng() * 0.08),
+            oy: ry * (0.38 + rng() * 0.10),
+            w: rx * (0.42 + rng() * 0.06),
+            h: ry * (1.06 + rng() * 0.16),
+            snowRatio: 0.32 + rng() * 0.05,
+          },
+          {
+            ox: rx * (0.28 + rng() * 0.08),
+            oy: ry * (0.36 + rng() * 0.10),
+            w: rx * (0.38 + rng() * 0.06),
+            h: ry * (0.94 + rng() * 0.16),
+            snowRatio: 0.31 + rng() * 0.05,
+          },
+        ];
 
-  for (let i = 0; i < verts; i++) {
-    const theta = (i / verts) * Math.PI * 2;
-    const facet = 0.82 + rng() * 0.34;
-    const lx = Math.cos(theta) * rx * facet;
-    const ly = Math.sin(theta) * ry * facet;
-    outerPoly.push({
-      x: x + lx * cos - ly * sin,
-      y: y + lx * sin + ly * cos,
-    });
+  const peaks = peakSpecs.map((p) => {
+    const apex = { x: x + p.ox, y: y + p.oy - p.h };
+    const leftBase = { x: x + p.ox - p.w, y: y + p.oy };
+    const rightBase = { x: x + p.ox + p.w, y: y + p.oy };
+    const midBase = { x: x + p.ox + p.w * 0.08, y: y + p.oy + p.h * 0.12 };
+    const snowRatio = p.snowRatio ?? 0.34;
 
-    const inFacet = facet * (0.58 + rng() * 0.10);
-    const ilx = Math.cos(theta) * rx * inFacet + peakOffX * 0.5;
-    const ily = Math.sin(theta) * ry * inFacet + peakOffY * 0.5;
-    innerPoly.push({
-      x: x + ilx * cos - ily * sin,
-      y: y + ilx * sin + ily * cos,
-    });
+    const snowLeft = lerpPoint(apex, leftBase, snowRatio);
+    const snowMid = lerpPoint(apex, midBase, snowRatio * 1.16);
+    const snowRight = lerpPoint(apex, rightBase, snowRatio * 0.92);
 
-    const pkFacet = facet * (0.28 + rng() * 0.08);
-    const plx = Math.cos(theta) * rx * pkFacet + peakOffX;
-    const ply = Math.sin(theta) * ry * pkFacet + peakOffY;
-    peakPoly.push({
-      x: x + plx * cos - ply * sin,
-      y: y + plx * sin + ply * cos,
-    });
-  }
+    return {
+      cx: apex.x,
+      cy: apex.y,
+      leftPoly: [apex, leftBase, midBase],
+      rightPoly: [apex, midBase, rightBase],
+      snowPoly: [apex, snowLeft, snowMid, snowRight],
+    };
+  });
 
-  const ridgeSteps = 5;
-  const ridgeLine = [];
-  for (let i = 0; i < ridgeSteps; i++) {
-    const t = i / (ridgeSteps - 1) - 0.5;
-    const rlx = t * rx * 1.35 + peakOffX * (1 - Math.abs(t));
-    const rly = (i % 2 === 0 ? -1 : 1) * ry * 0.14 * (1 - Math.abs(t)) + peakOffY * 0.6;
-    ridgeLine.push({
-      x: x + rlx * cos - rly * sin,
-      y: y + rlx * sin + rly * cos,
-    });
-  }
-
-  return { id, x, y, rx, ry, angle, outerPoly, innerPoly, peakPoly, ridgeLine };
+  return { id, x, y, rx, ry, angle: 0, outerPoly, peaks };
 }
 
 function createOrganicHill(id, x, y, rx, ry, angle, rng) {
@@ -774,13 +838,13 @@ function generateArchetypeTerrain(state) {
     rivers.push(mainRiver, trib);
 
     const mSpecs = [
-      { x: 460 + rng() * 220, y: (rng() > 0.5 ? 1 : -1) * (270 + rng() * 130), rx: 145, ry: 95 },
-      { x: -520 - rng() * 200, y: (rng() > 0.5 ? 1 : -1) * (290 + rng() * 120), rx: 135, ry: 90 },
+      { x: 460 + rng() * 220, y: (rng() > 0.5 ? 1 : -1) * (270 + rng() * 130), rx: 145, ry: 75 },
+      { x: -520 - rng() * 200, y: (rng() > 0.5 ? 1 : -1) * (290 + rng() * 120), rx: 135, ry: 72 },
     ];
     for (let i = 0; i < mSpecs.length; i++) {
       const ms = mSpecs[i];
       if (distanceToRiver({ rivers, lakes }, ms.x, ms.y) > 95) {
-        mountains.push(createMountainMassif(i + 1, ms.x, ms.y, ms.rx, ms.ry, (rng() - 0.5) * 0.9, rng));
+        mountains.push(createMountainMassif(i + 1, ms.x, ms.y, ms.rx, ms.ry, 0, rng));
       }
     }
   } else if (archetype === 'mountainPass') {
@@ -791,50 +855,61 @@ function generateArchetypeTerrain(state) {
     });
     rivers.push(mainRiver);
 
-    const tilt = (rng() - 0.5) * 0.5;
     const passGap = 155;
-    const m1 = createMountainMassif(1, -250 - rng() * 70, -passGap * 0.55 - 80, 160, 100, tilt, rng);
-    const m2 = createMountainMassif(2, 260 + rng() * 70, passGap * 0.55 + 75, 165, 105, tilt + 0.25, rng);
+    const m1 = createMountainMassif(1, -250 - rng() * 70, -passGap * 0.55 - 80, 160, 82, 0, rng);
+    const m2 = createMountainMassif(2, 260 + rng() * 70, passGap * 0.55 + 75, 165, 84, 0, rng);
     mountains.push(m1, m2);
     if (rng() > 0.35) {
-      mountains.push(createMountainMassif(3, (rng() - 0.5) * 260, -440, 145, 92, rng() * 0.8, rng));
+      mountains.push(createMountainMassif(3, (rng() - 0.5) * 260, -440, 145, 74, 0, rng));
     }
   } else if (archetype === 'lakeBay') {
-    const lx = (rng() - 0.5) * 140;
-    const ly = (rng() - 0.5) * 90;
+    const lx = Math.round((rng() - 0.5) * 140);
+    const ly = Math.round((rng() - 0.5) * 90);
     const lake = createLake(1, lx, ly, 165 + rng() * 35, 105 + rng() * 25, rng);
     lakes.push(lake);
 
     const inlet = generateRiver(rng, {
       xStart: -1350,
-      xEnd: lx - 40,
-      yOffset: ly + (rng() - 0.5) * 80,
+      xEnd: lx - lake.rx + 24,
+      yOffset: ly + (rng() - 0.5) * 60,
+      yEnd: ly,
       amp: 65,
+      segments: 3,
       halfWidth: 22,
     });
     const outlet = generateRiver(rng, {
-      xStart: lx + 40,
+      xStart: lx + lake.rx - 24,
       xEnd: 1350,
-      yOffset: ly + (rng() - 0.5) * 80,
+      yOffset: ly + (rng() - 0.5) * 60,
+      yStart: ly,
       amp: 75,
+      segments: 3,
       halfWidth: 25,
     });
     rivers.push(inlet, outlet);
 
     mountains.push(
-      createMountainMassif(1, lx + (rng() > 0.5 ? 460 : -460), ly + (rng() > 0.5 ? -290 : 290), 150, 95, rng() * Math.PI, rng)
+      createMountainMassif(
+        1,
+        lx + (rng() > 0.5 ? 460 : -460),
+        ly + (rng() > 0.5 ? -290 : 290),
+        150,
+        78,
+        0,
+        rng
+      )
     );
   } else {
     // 'gorge'
     const canyonRiver = generateRiver(rng, {
       halfWidth: 27,
-      amp: 175 + rng() * 45,
-      freq: 2.6,
+      amp: 165 + rng() * 45,
+      freq: 2.2,
     });
     rivers.push(canyonRiver);
     mountains.push(
-      createMountainMassif(1, -340 + rng() * 80, -310, 150, 95, 0.35, rng),
-      createMountainMassif(2, 340 + rng() * 80, 310, 155, 98, -0.35, rng)
+      createMountainMassif(1, -340 + rng() * 80, -310, 150, 78, 0, rng),
+      createMountainMassif(2, 340 + rng() * 80, 310, 155, 80, 0, rng)
     );
   }
 
@@ -847,10 +922,10 @@ function generateArchetypeTerrain(state) {
 
 export function createStation(id, x, y, spec = {}, rng = null) {
   const {
-    kind,
-    subtype: rawSubtype,
+    kind: rawKind = 'station',
+    shape: rawShape = null,
+    subtype: rawSubtype = null,
     name,
-    tier = 1,
     cityCode: rawCityCode = null,
     code = null,
     crestColor: rawCrestColor = null,
@@ -864,32 +939,36 @@ export function createStation(id, x, y, spec = {}, rng = null) {
   const cityCode = rawCityCode ?? code ?? null;
   const crestColor = rawCrestColor ?? color ?? null;
 
-  let subtype = rawSubtype;
-  let capacity = 6;
-  let goodsTarget = null;
-  let resolvedAirportCode = airportCode;
-  let resolvedVenueKind = venueKind;
-  let flightTimer;
-  let eventTimer;
+  const kind = rawKind === 'factory' ? 'factory' : 'station';
+  const resolvedAirportCode =
+    kind === 'factory' ? null : (airportCode || (rawKind === 'airport' ? 'LIN' : null));
+  const resolvedVenueKind =
+    kind === 'factory' ? null : (venueKind || (rawKind === 'venue' ? rawSubtype || 'duomo' : null));
 
-  if (kind === 'settlement') {
-    const tierCfg = CONFIG.SETTLEMENT_TIERS[tier] || CONFIG.SETTLEMENT_TIERS[1];
-    capacity = tierCfg.capacity;
-    goodsTarget = tierCfg.goodsTarget;
+  const shape =
+    kind === 'factory'
+      ? null
+      : (rawShape || (resolvedAirportCode ? 'cross' : 'circle'));
+
+  const subtype =
+    rawSubtype ||
+    (kind === 'factory'
+      ? 'factory'
+      : resolvedAirportCode
+        ? 'airport'
+        : resolvedVenueKind || 'station');
+
+  let capacity;
+  if (typeof spec.capacity === 'number') {
+    capacity = spec.capacity;
   } else if (kind === 'factory') {
-    capacity = 8;
-  } else if (kind === 'resource') {
-    capacity = 6;
-  } else if (kind === 'airport') {
-    subtype = 'airport';
-    resolvedAirportCode = airportCode || 'LIN';
+    capacity = CONFIG.FACTORY_CAPACITY ?? 8;
+  } else if (resolvedAirportCode) {
     capacity = CONFIG.AIRPORT_CAPACITY ?? 12;
-    flightTimer = spec.flightTimer ?? (16 + rand() * 8);
-  } else if (kind === 'venue') {
-    resolvedVenueKind = venueKind || rawSubtype || 'duomo';
-    subtype = resolvedVenueKind;
+  } else if (resolvedVenueKind) {
     capacity = CONFIG.VENUE_CAPACITY ?? 10;
-    eventTimer = spec.eventTimer ?? (22 + rand() * 14);
+  } else {
+    capacity = 6;
   }
 
   const station = {
@@ -897,22 +976,18 @@ export function createStation(id, x, y, spec = {}, rng = null) {
     x,
     y,
     kind,
+    shape,
     subtype,
     name,
-    tier,
     cityCode,
     crestColor,
     wave,
     airportCode: resolvedAirportCode,
     venueKind: resolvedVenueKind,
-    goodsProgress: 0,
-    goodsTarget,
     buildingSeeds: [],
     isInterchange: false,
     needsFreightCue: false,
     queueAngle: 0,
-    inputBuffer: 0,
-    processProgress: 0,
     capacity,
     queue: [],
     overflowTimer: 0,
@@ -922,11 +997,11 @@ export function createStation(id, x, y, spec = {}, rng = null) {
     hoverVel: 0,
   };
 
-  if (kind === 'airport') {
-    station.flightTimer = flightTimer;
+  if (resolvedAirportCode) {
+    station.flightTimer = spec.flightTimer ?? (16 + rand() * 8);
   }
-  if (kind === 'venue') {
-    station.eventTimer = eventTimer;
+  if (resolvedVenueKind) {
+    station.eventTimer = spec.eventTimer ?? (22 + rand() * 14);
   }
 
   return station;
@@ -1000,18 +1075,17 @@ export function generateWorld(state) {
   };
 
   // --- Starter Valley Layout (4 readable landmarks inside initial zoom = 1.0 viewport) ---
-  // Station 1: Starter City (Grandhaven GH, Tier 3)
-  let s1Pos = null;
-  let s2Pos = null;
+  // Station 1 (circle) & Station 3 (square) form a zero-crossing starter pair for initStarterLine
+  let circlePos = null;
+  let squarePos = null;
   const starterSide = rng() > 0.5 ? 1 : -1;
 
-  for (let outer = 0; outer < 60 && !s2Pos; outer++) {
+  for (let outer = 0; outer < 60 && !squarePos; outer++) {
     const c1x = (rng() * 2 - 1) * 360;
     const c1y = (rng() * 2 - 1) * 205;
     if (outer < 45 && riverSideSign(state.river, c1x, c1y) !== starterSide) continue;
     if (!canPlace(c1x, c1y, 175)) continue;
 
-    // Station 2: Starter Hamlet (Oakridge, Tier 1) with 0 river and 0 mountain crossings
     for (let inner = 0; inner < 65; inner++) {
       const ang = rng() * Math.PI * 2;
       const dist = 205 + rng() * 100; // 205..305 units
@@ -1028,15 +1102,15 @@ export function generateWorld(state) {
         countRiverCrossings(pts, water) === 0 &&
         countMountainCrossings(pts, state.mountains) === 0
       ) {
-        s1Pos = { x: c1x, y: c1y };
-        s2Pos = { x: c2x, y: c2y };
+        circlePos = { x: c1x, y: c1y };
+        squarePos = { x: c2x, y: c2y };
         break;
       }
     }
   }
 
   // Fallback search on grid if strict random search didn't find a pair
-  if (!s1Pos || !s2Pos) {
+  if (!circlePos || !squarePos) {
     outerFallback: for (let gy = -200; gy <= 200; gy += 40) {
       for (let gx = -360; gx <= 120; gx += 45) {
         if (!canPlace(gx, gy, 175)) continue;
@@ -1050,93 +1124,75 @@ export function generateWorld(state) {
           countRiverCrossings(pts, water) === 0 &&
           countMountainCrossings(pts, state.mountains) === 0
         ) {
-          s1Pos = { x: gx, y: gy };
-          s2Pos = { x: c2x, y: c2y };
+          circlePos = { x: gx, y: gy };
+          squarePos = { x: c2x, y: c2y };
           break outerFallback;
         }
       }
     }
   }
-  if (!s1Pos || !s2Pos) {
-    s1Pos = s1Pos || { x: -160, y: starterSide * 150 };
-    s2Pos = { x: 95, y: starterSide * 150 };
+  if (!circlePos || !squarePos) {
+    circlePos = circlePos || { x: -160, y: starterSide * 150 };
+    squarePos = { x: 95, y: starterSide * 150 };
   }
 
-  const s1 = createStation(1, s1Pos.x, s1Pos.y, {
-    kind: 'settlement',
-    subtype: 'city',
+  // Station 1: Circle starter
+  const s1 = createStation(1, circlePos.x, circlePos.y, {
+    kind: 'station',
+    shape: 'circle',
+    capacity: 6,
+    name: CONFIG.SETTLEMENT_NAMES[1][0], // Oakridge
+  });
+  placed.push(s1);
+
+  // Station 3: Square starter (hub capacity 8) — reserve position before placing triangle
+  const s3 = createStation(3, squarePos.x, squarePos.y, {
+    kind: 'station',
+    shape: 'square',
+    capacity: 8,
     name: CONFIG.SETTLEMENT_NAMES[0][0], // Grandhaven
-    tier: 3,
     cityCode: CONFIG.SETTLEMENT_NAMES[0][1], // GH
     crestColor: CONFIG.CITY_CREST_PALETTE[0],
   });
-  placed.push(s1);
-  state.stations.push(s1);
-  state.stationById.set(s1.id, s1);
+  placed.push(s3);
 
-  const s2 = createStation(2, s2Pos.x, s2Pos.y, {
-    kind: 'settlement',
-    subtype: 'hamlet',
-    name: CONFIG.SETTLEMENT_NAMES[1][0], // Oakridge
-    tier: 1,
-  });
-  placed.push(s2);
-  state.stations.push(s2);
-  state.stationById.set(s2.id, s2);
-
-  // Station 3: Starter Resource Site (Timber Camp, forest)
-  let s3Pos = null;
+  // Station 2: Triangle starter (across river when possible, inside initial viewport)
+  let triPos = null;
   for (let attempt = 0; attempt < 140; attempt++) {
     const x = (rng() * 2 - 1) * 405;
     const y = (rng() * 2 - 1) * 220;
-    if (riverSideSign(state.river, x, y) === starterSide && attempt < 100) continue;
+    if (riverSideSign(state.river, x, y) === starterSide && attempt < 95) continue;
     if (canPlace(x, y, 180)) {
-      s3Pos = { x, y };
+      triPos = { x, y };
       break;
     }
   }
-  if (!s3Pos) {
-    s3Pos = { x: -240, y: -starterSide * 155 };
+  if (!triPos) {
+    triPos = { x: -240, y: -starterSide * 155 };
   }
 
-  const s3 = createStation(3, s3Pos.x, s3Pos.y, {
-    kind: 'resource',
-    subtype: 'forest',
-    name: CONFIG.INDUSTRY_NAMES.forest[0], // Timber Camp
+  const s2 = createStation(2, triPos.x, triPos.y, {
+    kind: 'station',
+    shape: 'triangle',
+    capacity: 6,
+    name: CONFIG.SETTLEMENT_NAMES[2][0], // Millbrook
   });
-  placed.push(s3);
-  state.stations.push(s3);
-  state.stationById.set(s3.id, s3);
+  placed.push(s2);
 
-  // Station 4: Starter Factory (Millworks) positioned between Timber Camp and Grandhaven/Oakridge
+  // Station 4: Starter Factory (Millworks) positioned neatly in starter viewport
   let s4Pos = null;
   let bestScore = Infinity;
-  const midTargetX = (s3.x + (s1.x + s2.x) * 0.5) * 0.5;
-  const midTargetY = (s3.y + (s1.y + s2.y) * 0.5) * 0.5;
+  const midTargetX = (s1.x + s2.x + s3.x) / 3;
+  const midTargetY = (s1.y + s2.y + s3.y) / 3;
 
   for (let attempt = 0; attempt < 160; attempt++) {
     const x = (rng() * 2 - 1) * 410;
     const y = (rng() * 2 - 1) * 220;
-    if (!canPlace(x, y, 170)) continue;
-
-    const legA = buildOctilinearPoints(s3.x, s3.y, x, y, water, state.hills, {
-      mountains: state.mountains,
-    });
-    const legB = buildOctilinearPoints(x, y, s1.x, s1.y, water, state.hills, {
-      mountains: state.mountains,
-    });
-    const lenA = computePolylineLengths(legA);
-    const lenB = computePolylineLengths(legB);
-    const crossings = countRiverCrossings(legA, water) + countRiverCrossings(legB, water);
-    const hillHits =
-      computeHillIntervals(legA, lenA.cumLengths, lenA.totalLength, state.hills).length +
-      computeHillIntervals(legB, lenB.cumLengths, lenB.totalLength, state.hills).length;
-
-    if (crossings + hillHits === 0 && attempt < 100) continue;
+    if (!canPlace(x, y, 175)) continue;
 
     const distToMid = Math.hypot(x - midTargetX, y - midTargetY);
-    const balancePenalty = Math.abs(lenA.totalLength - lenB.totalLength) * 0.35;
-    const score = distToMid + balancePenalty;
+    const sideBonus = riverSideSign(state.river, x, y) !== starterSide ? -35 : 0;
+    const score = distToMid + sideBonus;
     if (score < bestScore) {
       bestScore = score;
       s4Pos = { x, y };
@@ -1148,51 +1204,55 @@ export function generateWorld(state) {
 
   const s4 = createStation(4, s4Pos.x, s4Pos.y, {
     kind: 'factory',
-    subtype: 'factory',
+    shape: null,
+    capacity: CONFIG.FACTORY_CAPACITY ?? 8,
     name: CONFIG.INDUSTRY_NAMES.factory[0], // Millworks
   });
   placed.push(s4);
-  state.stations.push(s4);
-  state.stationById.set(s4.id, s4);
+
+  // Push starters in canonical ID order (1, 2, 3, 4)
+  for (const st of [s1, s2, s3, s4]) {
+    state.stations.push(st);
+    state.stationById.set(st.id, st);
+  }
 
   if (state.onboarding) {
-    state.onboarding.starterIds = { cityId: 1, townId: 2, resourceId: 3, factoryId: 4 };
+    state.onboarding.starterIds = { circleId: 1, triangleId: 2, squareId: 3, factoryId: 4 };
     state.onboarding.freightLineBuilt = false;
   }
 
-  // --- Randomized 22-Node Regional Expansion Schedule (shuffled within balanced 4-5 node waves) ---
+  // --- Randomized Regional Expansion Schedule (core shapes, rare shapes & 3 factories; zero resources) ---
   const waves = [
     [
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
-      { kind: 'resource', subtype: 'mine' },
-      { kind: 'factory', subtype: 'factory' },
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
+      { kind: 'station', shape: 'circle', capacity: 6, wave: 1 },
+      { kind: 'station', shape: 'triangle', capacity: 6, wave: 1 },
+      { kind: 'station', shape: 'pentagon', venueKind: 'duomo', capacity: 10, wave: 1 },
+      { kind: 'factory', shape: null, capacity: CONFIG.FACTORY_CAPACITY ?? 8, wave: 1 },
     ],
     [
-      { kind: 'settlement', subtype: 'city', tier: 3 },
-      { kind: 'resource', subtype: 'forest' },
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
-      { kind: 'factory', subtype: 'factory' },
-      { kind: 'resource', subtype: 'mine' },
+      { kind: 'station', shape: 'square', capacity: 6, wave: 2 },
+      { kind: 'station', shape: 'cross', airportCode: 'RVA', capacity: CONFIG.AIRPORT_CAPACITY ?? 12, wave: 2 },
+      { kind: 'station', shape: 'circle', capacity: 6, wave: 2 },
+      { kind: 'station', shape: 'triangle', capacity: 6, wave: 2 },
     ],
     [
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
-      { kind: 'resource', subtype: 'forest' },
-      { kind: 'factory', subtype: 'factory' },
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
+      { kind: 'station', shape: 'star', venueKind: 'stadium', capacity: 10, wave: 3 },
+      { kind: 'factory', shape: null, capacity: CONFIG.FACTORY_CAPACITY ?? 8, wave: 3 },
+      { kind: 'station', shape: 'square', capacity: 6, wave: 3 },
+      { kind: 'station', shape: 'circle', capacity: 6, wave: 3 },
     ],
     [
-      { kind: 'settlement', subtype: 'city', tier: 3 },
-      { kind: 'resource', subtype: 'mine' },
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
-      { kind: 'resource', subtype: 'forest' },
-      { kind: 'factory', subtype: 'factory' },
+      { kind: 'station', shape: 'diamond', venueKind: 'expo', capacity: 10, wave: 4 },
+      { kind: 'station', shape: 'triangle', capacity: 6, wave: 4 },
+      { kind: 'station', shape: 'square', capacity: 6, wave: 4 },
+      { kind: 'station', shape: 'circle', capacity: 6, wave: 4 },
+      { kind: 'factory', shape: null, capacity: CONFIG.FACTORY_CAPACITY ?? 8, wave: 4 },
     ],
     [
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
-      { kind: 'resource', subtype: 'mine' },
-      { kind: 'resource', subtype: 'forest' },
-      { kind: 'settlement', subtype: 'hamlet', tier: 1 },
+      { kind: 'station', shape: 'pentagon', capacity: 8, wave: 5 },
+      { kind: 'station', shape: 'cross', airportCode: 'RVB', capacity: CONFIG.AIRPORT_CAPACITY ?? 12, wave: 5 },
+      { kind: 'station', shape: 'triangle', capacity: 6, wave: 5 },
+      { kind: 'station', shape: 'square', capacity: 6, wave: 5 },
     ],
   ];
 
@@ -1202,30 +1262,21 @@ export function generateWorld(state) {
     expansionSchedule.push(...w);
   }
 
-  // Shuffle available settlement & industry names per seed (reserving starters)
-  const northport = CONFIG.SETTLEMENT_NAMES.find(([n]) => n === 'Northport') || ['Northport', 'NP'];
-  const remainingSettlements = shuffleInPlace(
+  // Shuffle available station & factory names per seed (reserving starters)
+  const remainingStations = shuffleInPlace(
     CONFIG.SETTLEMENT_NAMES.filter(
-      ([name]) => name !== 'Grandhaven' && name !== 'Oakridge' && name !== 'Northport'
+      ([name]) => name !== 'Grandhaven' && name !== 'Oakridge' && name !== 'Millbrook'
     ),
     rng
   );
-  const cityPool = [northport, ...remainingSettlements.slice(0, 2)];
-  const hamletPool = remainingSettlements.slice(1);
-
-  const forestPool = shuffleInPlace(CONFIG.INDUSTRY_NAMES.forest.slice(1), rng);
-  const minePool = shuffleInPlace(CONFIG.INDUSTRY_NAMES.mine.slice(), rng);
   const factoryPool = shuffleInPlace(CONFIG.INDUSTRY_NAMES.factory.slice(1), rng);
-  const industryPools = { forest: forestPool, mine: minePool, factory: factoryPool };
-  const industryIdx = { forest: 0, mine: 0, factory: 0 };
-
-  let cityIdx = 0;
-  let hamletIdx = 0;
+  let stationNameIdx = 0;
+  let factoryNameIdx = 0;
   let crestIdx = 1;
 
   for (let i = 0; i < expansionSchedule.length; i++) {
     const entry = expansionSchedule[i];
-    const t = i / (expansionSchedule.length - 1);
+    const t = i / Math.max(1, expansionSchedule.length - 1);
     const minRadius = 240 + t * 390;
     const maxRadius = 460 + t * 570;
     let chosen = null;
@@ -1244,28 +1295,29 @@ export function generateWorld(state) {
     if (chosen) {
       const id = placed.length + 1;
       let spec;
-      if (entry.kind === 'settlement') {
-        const isCity = entry.tier === 3;
-        const pair = isCity
-          ? cityPool[cityIdx++ % cityPool.length]
-          : hamletPool[hamletIdx++ % hamletPool.length];
+      if (entry.kind === 'factory') {
         spec = {
-          kind: 'settlement',
-          subtype: entry.subtype,
-          name: pair[0],
-          tier: entry.tier,
-          cityCode: isCity ? pair[1] : null,
-          crestColor: isCity
-            ? CONFIG.CITY_CREST_PALETTE[crestIdx++ % CONFIG.CITY_CREST_PALETTE.length]
-            : null,
+          kind: 'factory',
+          shape: null,
+          capacity: entry.capacity,
+          wave: entry.wave,
+          name: factoryPool[factoryNameIdx++ % factoryPool.length],
         };
       } else {
-        const pool = industryPools[entry.subtype];
-        const idx = industryIdx[entry.subtype]++;
+        const pair = remainingStations[stationNameIdx++ % remainingStations.length];
+        const isRare = CONFIG.RARE_SHAPES.includes(entry.shape);
         spec = {
-          kind: entry.kind,
-          subtype: entry.subtype,
-          name: pool[idx % pool.length],
+          kind: 'station',
+          shape: entry.shape,
+          capacity: entry.capacity,
+          wave: entry.wave,
+          name: entry.airportCode ? `${pair[0]} Airport` : pair[0],
+          airportCode: entry.airportCode || null,
+          venueKind: entry.venueKind || null,
+          cityCode: isRare && !entry.airportCode ? pair[1] : null,
+          crestColor: isRare && !entry.airportCode
+            ? CONFIG.CITY_CREST_PALETTE[crestIdx++ % CONFIG.CITY_CREST_PALETTE.length]
+            : null,
         };
       }
 
@@ -1287,22 +1339,23 @@ export function spawnNextStation(state) {
     const nextId = raw?.id ?? (state.stations.length + 1);
     st = createStation(nextId, raw.x, raw.y, raw, state.rng);
   }
+  st.kind = st.kind === 'factory' ? 'factory' : 'station';
+  st.shape = st.kind === 'factory' ? null : (st.shape || raw?.shape || (st.airportCode ? 'cross' : 'circle'));
   if (raw?.cityCode && !st.cityCode) st.cityCode = raw.cityCode;
   if (raw?.code && !st.cityCode) st.cityCode = raw.code;
   if (raw?.crestColor && !st.crestColor) st.crestColor = raw.crestColor;
   if (raw?.color && !st.crestColor) st.crestColor = raw.color;
   if (raw?.wave !== undefined && st.wave === undefined) st.wave = raw.wave;
-  if (st.kind === 'airport') {
-    st.airportCode = st.airportCode || raw?.airportCode || 'LIN';
-    st.subtype = 'airport';
+  if (st.airportCode || raw?.airportCode) {
+    st.airportCode = st.airportCode || raw?.airportCode;
     st.capacity = st.capacity ?? (CONFIG.AIRPORT_CAPACITY ?? 12);
     if (typeof st.flightTimer !== 'number') {
       const rand = typeof state.rng === 'function' ? state.rng : () => 0.5;
       st.flightTimer = 16 + rand() * 8;
     }
-  } else if (st.kind === 'venue') {
-    st.venueKind = st.venueKind || raw?.venueKind || st.subtype || 'duomo';
-    st.subtype = st.venueKind;
+  }
+  if (st.venueKind || raw?.venueKind) {
+    st.venueKind = st.venueKind || raw?.venueKind;
     st.capacity = st.capacity ?? (CONFIG.VENUE_CAPACITY ?? 10);
     if (typeof st.eventTimer !== 'number') {
       const rand = typeof state.rng === 'function' ? state.rng : () => 0.5;
