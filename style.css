@@ -1042,20 +1042,20 @@ body,
 }
 
 [data-theme="night"] .svg-river {
-  stroke: #26384E;
+  stroke: #243B53;
 }
 
 [data-theme="night"] .svg-lake {
-  fill: #26384E;
-  stroke: #3B526E;
+  fill: #243B53;
+  stroke: #3E76A6;
 }
 
 [data-theme="night"] .svg-canal {
-  stroke: rgba(56, 189, 248, 0.35);
+  stroke: rgba(62, 118, 166, 0.62);
 }
 
 [data-theme="night"] .svg-canal-fill {
-  fill: rgba(56, 189, 248, 0.4);
+  fill: rgba(62, 118, 166, 0.68);
 }
 
 [data-theme="night"] .svg-mtn {

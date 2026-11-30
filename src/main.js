@@ -170,7 +170,14 @@ setupInput(canvas, state, {
 
 function stepCamera(dt) {
   const cam = state.camera;
-  const posAlpha = Math.min(1, dt * 8.5);
+  if (cam.userControlled) {
+    cam.x = cam.targetX;
+    cam.y = cam.targetY;
+    cam.zoom = cam.targetZoom;
+    return;
+  }
+  const posAlpha = Math.min(1, dt * 2.4);
+  const zoomAlpha = Math.min(1, dt * 1.65);
   const dx = cam.targetX - cam.x;
   if (Math.abs(dx) > 0.05) {
     cam.x += dx * posAlpha;
@@ -185,7 +192,7 @@ function stepCamera(dt) {
   }
   const dz = cam.targetZoom - cam.zoom;
   if (Math.abs(dz) > 0.0005) {
-    cam.zoom += dz * Math.min(1, dt * 6.0);
+    cam.zoom += dz * zoomAlpha;
   } else {
     cam.zoom = cam.targetZoom;
   }

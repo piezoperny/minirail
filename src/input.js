@@ -495,9 +495,36 @@ export function setupInput(canvas, state, callbacks) {
       state.interaction.selectedTool = null;
     }
 
-    // 1. Check train drag for redeployment (or long-press on touch to reclaim)
-    const tr = hitTestTrain(state, x, y, radii.train);
-    if (tr) {
+    // 1. Check T-bar extension/pullback (T-bars ALWAYS extend/shorten their line)
+    const tbar = hitTestTBar(state, x, y, radii.tbar);
+    if (tbar) {
+      state.activeLineId = tbar.lineId;
+      state.interaction.mode = 'buildLine';
+      state.interaction.drag = {
+        lineId: tbar.lineId,
+        fromStationId: tbar.stationId,
+        endSide: tbar.end,
+        snapStationId: null,
+        worldX: x,
+        worldY: y,
+      };
+      callbacks.onNetworkChanged?.();
+      return;
+    }
+
+    // 2. Check station & train hit priority:
+    // Parked trains (atStation / waitingBlock) never block starting/extending from a station.
+    // A train only wins over a hit station if traversing mid-corridor outside the station core.
+    const st = hitTestStation(state, x, y, radii.station);
+    const rawTr = hitTestTrain(state, x, y, radii.train);
+    const trainWins =
+      rawTr &&
+      (!st ||
+        (rawTr.state === 'traversing' &&
+          Math.hypot(x - st.x, y - st.y) > CONFIG.STATION_RADIUS * 0.85));
+
+    if (trainWins) {
+      const tr = rawTr;
       state.interaction.mode = 'dragTrain';
       state.interaction.drag = {
         trainId: tr.id,
@@ -519,25 +546,7 @@ export function setupInput(canvas, state, callbacks) {
       return;
     }
 
-    // 2. Check T-bar extension/pullback
-    const tbar = hitTestTBar(state, x, y, radii.tbar);
-    if (tbar) {
-      state.activeLineId = tbar.lineId;
-      state.interaction.mode = 'buildLine';
-      state.interaction.drag = {
-        lineId: tbar.lineId,
-        fromStationId: tbar.stationId,
-        endSide: tbar.end,
-        snapStationId: null,
-        worldX: x,
-        worldY: y,
-      };
-      callbacks.onNetworkChanged?.();
-      return;
-    }
-
     // 3. Check station drag: detach interior station OR start/extend line
-    const st = hitTestStation(state, x, y, radii.station);
     if (st) {
       const maxUnlocked = getUnlockedLineLimit(state);
       const activeLine = state.lines[state.activeLineId];
@@ -725,7 +734,7 @@ export function setupInput(canvas, state, callbacks) {
       drag.worldY = y;
       const line = state.lines[drag.lineId];
 
-      // 1. Pull-Out T-Bar Shortening (>= 34u backward pull toward previous station)
+      // 1. Pull-Out T-Bar Shortening (narrow track-aligned corridor back toward previous station)
       if (line && !line.isLoop && line.stations.length >= 2) {
         let prevId = null;
         if (drag.endSide === 'end' && line.stations[line.stations.length - 1] === drag.fromStationId) {
@@ -742,21 +751,17 @@ export function setupInput(canvas, state, callbacks) {
             const len = Math.hypot(vx, vy);
             if (len > 1e-4) {
               const backDist = ((x - E.x) * vx + (y - E.y) * vy) / len;
-              if (backDist >= 34) {
+              const perpDist = Math.abs((x - E.x) * vy - (y - E.y) * vx) / len;
+              if (backDist >= 36 && perpDist <= 20 && !hitTestStation(state, x, y, radii.snap)) {
                 const trimRes = trimLineEnd(state, drag.lineId, drag.endSide);
                 if (trimRes.ok) {
+                  drag.fromStationId = Prev.id;
+                  if (line.stations.length === 0) {
+                    drag.endSide = 'end';
+                  }
+                  drag.snapStationId = null;
                   callbacks.onLineStep?.();
                   callbacks.onNetworkChanged?.();
-                  if (line.stations.length >= 2) {
-                    drag.fromStationId = Prev.id;
-                  } else {
-                    state.interaction.mode = 'idle';
-                    state.interaction.drag = null;
-                    state.interaction.hoveredStationId = null;
-                    syncStationHoverTargets(state);
-                    canvas.style.cursor = spaceHeld ? 'grab' : 'default';
-                    return;
-                  }
                 }
               }
             }
@@ -853,9 +858,16 @@ export function setupInput(canvas, state, callbacks) {
     }
 
     // Idle hover
-    const tr = hitTestTrain(state, x, y, radii.train);
-    const st = tr ? null : hitTestStation(state, x, y, radii.station);
-    const tbar = tr || st ? null : hitTestTBar(state, x, y, radii.tbar);
+    const tbar = hitTestTBar(state, x, y, radii.tbar);
+    const rawSt = tbar ? null : hitTestStation(state, x, y, radii.station);
+    const rawTr = tbar ? null : hitTestTrain(state, x, y, radii.train);
+    const trainWins =
+      rawTr &&
+      (!rawSt ||
+        (rawTr.state === 'traversing' &&
+          Math.hypot(x - rawSt.x, y - rawSt.y) > CONFIG.STATION_RADIUS * 0.85));
+    const tr = trainWins ? rawTr : null;
+    const st = tr ? null : rawSt;
     const corridor = tr || st || tbar ? null : hitTestCorridor(state, x, y, radii.corridor);
 
     state.interaction.hoveredTrainId = tr ? tr.id : null;

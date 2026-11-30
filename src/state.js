@@ -22,11 +22,12 @@ export const CONFIG = {
   MAX_LINES: 7,
 
   AIRPORT_CAPACITY: 12,
-  AIRPORT_FLIGHT_INTERVAL: 24.0,
+  AIRPORT_FLIGHT_INTERVAL: 38.0,
   AIRPORT_GOODS_SCORE: 3,
 
   VENUE_CAPACITY: 10,
-  VENUE_EVENT_INTERVAL: 36.0,
+  VENUE_EVENT_INTERVAL: 52.0,
+  VENUE_AMBIENT_INTERVAL: 20.0,
   VENUE_META: {
     duomo: { label: 'Monument', eventTitle: 'Rush Hour', colorDay: '#D97706', colorNight: '#FBBF24' },
     stadium: { label: 'Stadium', eventTitle: 'Match Day', colorDay: '#15803D', colorNight: '#4ADE80' },
@@ -41,12 +42,12 @@ export const CONFIG = {
   T_BAR_OFFSET: 26,
   MIN_STATION_SPACING: 150,
 
-  DAY_SECONDS: 10.5,
+  DAY_SECONDS: 15.0,
   DAYS_PER_WEEK: 7,
   DAY_NAMES: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
-  INITIAL_SPAWN_INTERVAL: 34.0,
-  OVERFLOW_DURATION: 42.0,
-  OVERFLOW_DRAIN_RATE: 1.25,
+  INITIAL_SPAWN_INTERVAL: 48.0,
+  OVERFLOW_DURATION: 45.0,
+  OVERFLOW_DRAIN_RATE: 1.35,
 
   EXPRESS_SPEED: 155,
   FREIGHT_SPEED: 100,
@@ -140,7 +141,7 @@ export const MAPS = {
     subtitle: 'Metro · Passante · 3 Airports',
     maxLines: 7,
     unlockedLines: 3,
-    spawnInterval: 32.0,
+    spawnInterval: 46.0,
     lineCodes: ['M1', 'M2', 'M3', 'M4', 'M5', 'S', 'MXP'],
     lineNames: ['M1 Red', 'M2 Green', 'M3 Yellow', 'M4 Blue', 'M5 Lilac', 'S Passante', 'MXP Express'],
     lineColorsDay: ['#E2231A', '#00843D', '#F2A900', '#0033A0', '#A77BCA', '#0097A7', '#9F1239'],
@@ -153,7 +154,7 @@ export const MAPS = {
     subtitle: 'Procedural Rivers & Mountains',
     maxLines: 6,
     unlockedLines: 3,
-    spawnInterval: 34.0,
+    spawnInterval: 48.0,
     lineCodes: ['', '', '', '', '', ''],
     lineNames: ['Red', 'Blue', 'Amber', 'Green', 'Plum', 'Teal'],
     lineColorsDay: ['#D94E34', '#2563EB', '#EAB308', '#16A34A', '#9333EA', '#0891B2'],
@@ -165,16 +166,17 @@ export const MAPS = {
 export const THEMES = {
   day: {
     bg: '#F4F1EA',
-    river: '#99BFCF',
-    riverHalo: '#DFEAF0',
-    canal: 'rgba(130, 174, 194, 0.55)',
+    river: '#8FBAD0',
+    riverHalo: '#DAE9F0',
+    canal: 'rgba(104, 160, 188, 0.62)',
+    watermark: 'rgba(54, 78, 96, 0.16)',
     airportAccent: '#0284C7',
     hillFill: 'rgba(175, 163, 140, 0.14)',
     hillStroke: 'rgba(140, 128, 108, 0.28)',
-    mountainOuter: 'rgba(120, 113, 108, 0.22)',
-    mountainInner: 'rgba(100, 94, 88, 0.32)',
-    mountainPeak: 'rgba(87, 83, 78, 0.44)',
-    mountainRidge: 'rgba(68, 64, 60, 0.62)',
+    mountainOuter: 'rgba(136, 128, 118, 0.16)',
+    mountainInner: 'rgba(116, 108, 98, 0.22)',
+    mountainPeak: 'rgba(98, 91, 82, 0.30)',
+    mountainRidge: 'rgba(78, 72, 65, 0.46)',
     freightFrame: '#1E293B',
     ink: '#232629',
     stationFill: '#FFFDF9',
@@ -187,16 +189,17 @@ export const THEMES = {
   },
   night: {
     bg: '#161A22',
-    river: '#0D1117',
-    riverHalo: '#1D2430',
-    canal: 'rgba(30, 48, 68, 0.72)',
+    river: '#1B2B3E',
+    riverHalo: '#23364C',
+    canal: 'rgba(62, 118, 166, 0.56)',
+    watermark: 'rgba(148, 179, 206, 0.14)',
     airportAccent: '#38BDF8',
     hillFill: 'rgba(255, 255, 255, 0.035)',
     hillStroke: 'rgba(255, 255, 255, 0.10)',
-    mountainOuter: 'rgba(148, 163, 184, 0.08)',
-    mountainInner: 'rgba(148, 163, 184, 0.14)',
-    mountainPeak: 'rgba(203, 213, 225, 0.20)',
-    mountainRidge: 'rgba(226, 232, 240, 0.38)',
+    mountainOuter: 'rgba(148, 163, 184, 0.06)',
+    mountainInner: 'rgba(148, 163, 184, 0.11)',
+    mountainPeak: 'rgba(203, 213, 225, 0.16)',
+    mountainRidge: 'rgba(226, 232, 240, 0.30)',
     freightFrame: '#0F172A',
     ink: '#F1F5F9',
     stationFill: '#1E2430',
@@ -371,6 +374,7 @@ export function createInitialState(seed = Math.floor(Math.random() * 0xffffffff)
     canals: [], // Array<{ name, points, width }>
     mountains: [], // Array<{ id, x, y, rx, ry, angle, outerPoly, innerPoly, peakPoly, ridgeLine }>
     hills: [], // Array<{ id, x, y, rx, ry, angle, ringsPoly }>
+    watermarks: [], // Array<{ text, x, y, angle?, size?, kind? }>
 
     // Graph & Network
     stations: [],
@@ -514,8 +518,8 @@ export function resetCameraToFit(state) {
   }
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
-  const halfW = Math.max(430, (maxX - minX) * 0.5 + 140);
-  const halfH = Math.max(260, (maxY - minY) * 0.5 + 120);
+  const halfW = Math.max(355, (maxX - minX) * 0.5 + 135);
+  const halfH = Math.max(220, (maxY - minY) * 0.5 + 115);
 
   if (state.device?.isMobile) {
     const baseFit = Math.max(
@@ -531,7 +535,7 @@ export function resetCameraToFit(state) {
     const zoomY = availH / (halfH * 2 * baseFit);
     state.camera.targetX = cx;
     state.camera.targetY = cy + (state.device.isPortrait ? 24 : 12);
-    state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.15, zoomX, zoomY));
+    state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.18, zoomX, zoomY));
     return;
   }
 
@@ -540,7 +544,7 @@ export function resetCameraToFit(state) {
 
   state.camera.targetX = cx;
   state.camera.targetY = cy;
-  state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.0, zoomX, zoomY));
+  state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.14, zoomX, zoomY));
 }
 
 export function detectDeviceProfile() {

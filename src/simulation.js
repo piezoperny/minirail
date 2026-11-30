@@ -1606,12 +1606,17 @@ function handleStationExchange(state, train, station, hooks) {
       }
     } else if (!lineHasMatchingStation(state, train.lineId, tok)) {
       // Needs transfer at this interchange if another active line can carry it
-      const nextLines = findBfsFirstLines(state, station.id, tok, tok.service);
-      const hasOtherLine = Array.from(nextLines).some((lid) => lid !== train.lineId);
-      if (hasOtherLine) {
-        train.cargo.splice(i, 1);
-        station.queue.push(tok);
-        didActivity = true;
+      const canTransferHere =
+        tok.service !== 'express' ||
+        (station.kind !== 'factory' && station.kind !== 'resource');
+      if (canTransferHere) {
+        const nextLines = findBfsFirstLines(state, station.id, tok, tok.service);
+        const hasOtherLine = Array.from(nextLines).some((lid) => lid !== train.lineId);
+        if (hasOtherLine) {
+          train.cargo.splice(i, 1);
+          station.queue.push(tok);
+          didActivity = true;
+        }
       }
     }
   }
@@ -1742,17 +1747,25 @@ function stepDemandAndSpawns(state, simDt, hooks) {
     state.spawnElapsed += simDt;
     if (state.spawnElapsed >= state.nextSpawnInterval) {
       state.spawnElapsed = 0;
-      state.nextSpawnInterval = Math.max(23, 36 - state.week * 1.15);
+      state.nextSpawnInterval = Math.max(
+        34,
+        (state.mapId === 'milano' ? 48 : 50) - state.week * 1.4
+      );
       const spawned = spawnNextStation(state);
       if (spawned) {
-        spawned.spawnTimer = Math.max(spawned.spawnTimer || 0, 6.5);
+        spawned.spawnTimer = Math.max(spawned.spawnTimer || 0, 12.0);
+        if (spawned.kind === 'airport') {
+          spawned.flightTimer = 26 + state.rng() * 8;
+        } else if (spawned.kind === 'venue') {
+          spawned.eventTimer = 34 + state.rng() * 12;
+        }
         hooks?.onStationSpawn?.(spawned);
       }
     }
   }
 
   // Demand generation, factory processing & overflow timers
-  const demandRateMult = 1 + (state.week - 1) * 0.085;
+  const demandRateMult = 1 + (state.week - 1) * 0.055;
   const activeAirports = state.stations.filter((s) => s.kind === 'airport');
   const activeVenues = state.stations.filter((s) => s.kind === 'venue');
   const activeCities = state.stations.filter((s) => s.kind === 'settlement' && s.tier === 3);
@@ -1760,10 +1773,10 @@ function stepDemandAndSpawns(state, simDt, hooks) {
 
   for (const st of state.stations) {
     if (st.kind === 'resource') {
-      st.spawnTimer -= simDt * demandRateMult;
-      if (st.spawnTimer <= 0) {
-        st.spawnTimer = 11.8 * (0.85 + state.rng() * 0.35);
-        if (st.queue.length < st.capacity + 2) {
+      if (st.queue.length < st.capacity) {
+        st.spawnTimer -= simDt * demandRateMult;
+        if (st.spawnTimer <= 0) {
+          st.spawnTimer = 14.0 * (0.85 + state.rng() * 0.35);
           st.queue.push(createToken(state, 'raw'));
         }
       }
@@ -1794,7 +1807,7 @@ function stepDemandAndSpawns(state, simDt, hooks) {
     } else if (st.kind === 'settlement') {
       st.spawnTimer -= simDt * demandRateMult;
       if (st.spawnTimer <= 0) {
-        const baseInterval = st.tier === 3 ? 10.2 : 11.2;
+        const baseInterval = st.tier === 3 ? 13.0 : 14.5;
         st.spawnTimer = baseInterval * (0.85 + state.rng() * 0.35);
 
         if (st.queue.length < st.capacity + 2) {
@@ -1802,9 +1815,9 @@ function stepDemandAndSpawns(state, simDt, hooks) {
           const hasVenue = activeVenues.length >= 1;
           const roll = state.rng();
 
-          if (hasAirport && roll < 0.18) {
+          if (hasAirport && roll < 0.14) {
             st.queue.push(createToken(state, 'airport'));
-          } else if (hasVenue && roll < (hasAirport ? 0.38 : 0.20)) {
+          } else if (hasVenue && roll < (hasAirport ? 0.30 : 0.16)) {
             const targetVenue = activeVenues[Math.floor(state.rng() * activeVenues.length)];
             st.queue.push(
               createToken(state, 'venue', {
@@ -1832,11 +1845,11 @@ function stepDemandAndSpawns(state, simDt, hooks) {
       }
     } else if (st.kind === 'airport') {
       if (typeof st.flightTimer !== 'number') {
-        st.flightTimer = CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 24.0;
+        st.flightTimer = CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 38.0;
       }
       st.flightTimer -= simDt;
       if (st.flightTimer <= 0) {
-        st.flightTimer = (CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 24.0) * (0.85 + state.rng() * 0.3);
+        st.flightTimer = (CONFIG.AIRPORT_FLIGHT_INTERVAL ?? 38.0) * (0.85 + state.rng() * 0.3);
         for (let k = 0; k < 2; k++) {
           if (st.queue.length >= st.capacity + 2) break;
           st.queue.push(
@@ -1853,7 +1866,7 @@ function stepDemandAndSpawns(state, simDt, hooks) {
     } else if (st.kind === 'venue') {
       st.spawnTimer -= simDt * demandRateMult;
       if (st.spawnTimer <= 0) {
-        st.spawnTimer = 11.5 * (0.85 + state.rng() * 0.35);
+        st.spawnTimer = (CONFIG.VENUE_AMBIENT_INTERVAL ?? 20.0) * (0.85 + state.rng() * 0.35);
         if (st.queue.length < st.capacity + 2) {
           st.queue.push(
             createVenueExitingRider(state, activeCities, activeTowns, activeAirports)
@@ -1861,11 +1874,11 @@ function stepDemandAndSpawns(state, simDt, hooks) {
         }
       }
       if (typeof st.eventTimer !== 'number') {
-        st.eventTimer = CONFIG.VENUE_EVENT_INTERVAL ?? 36.0;
+        st.eventTimer = CONFIG.VENUE_EVENT_INTERVAL ?? 52.0;
       }
       st.eventTimer -= simDt;
       if (st.eventTimer <= 0) {
-        st.eventTimer = (CONFIG.VENUE_EVENT_INTERVAL ?? 36.0) * (0.85 + state.rng() * 0.3);
+        st.eventTimer = (CONFIG.VENUE_EVENT_INTERVAL ?? 52.0) * (0.85 + state.rng() * 0.3);
         for (let k = 0; k < 2; k++) {
           if (st.queue.length >= st.capacity + 2) break;
           st.queue.push(
@@ -1892,7 +1905,10 @@ function stepDemandAndSpawns(state, simDt, hooks) {
       }
     }
 
-    if (state.endlessMode) {
+    const isPassengerStation =
+      st.kind === 'settlement' || st.kind === 'venue' || st.kind === 'airport';
+
+    if (state.endlessMode || !isPassengerStation) {
       st.overflowTimer = 0;
       st.warningPulseTimer = 0;
     } else if (st.queue.length > st.capacity) {
@@ -1932,12 +1948,29 @@ function shouldBrakeForStop(state, tr, line, toStation) {
   if (!line.isLoop && (tr.stationIndex === 0 || tr.stationIndex === line.stations.length - 1)) {
     return true;
   }
-  if (tr.cargo.some((tok) => tokenMatchesStation(tok, toStation, false))) {
+  const isCargoStation = toStation.kind === 'resource' || toStation.kind === 'factory';
+  const isPassengerStation =
+    toStation.kind === 'settlement' ||
+    toStation.kind === 'venue' ||
+    toStation.kind === 'airport';
+
+  if (
+    tr.cargo.some((tok) => {
+      if (tr.type === 'express' && isCargoStation) return false;
+      return tokenMatchesStation(tok, toStation, false);
+    })
+  ) {
     return true;
   }
   if (
     tr.cargo.length < getTrainCapacity(tr) &&
-    toStation.queue.some((tok) => tok.service === tr.type)
+    !(tr.type === 'express' && isCargoStation) &&
+    toStation.queue.some((tok) => {
+      if (tr.type === 'freight' && isPassengerStation && tok.service !== 'freight') {
+        return false;
+      }
+      return tok.service === tr.type;
+    })
   ) {
     return true;
   }
@@ -2292,11 +2325,6 @@ function stepTrains(state, simDt, hooks) {
 }
 
 export function stepSimulation(state, dt, hooks = null) {
-  const zoomDiff = state.camera.targetZoom - state.camera.zoom;
-  if (Math.abs(zoomDiff) > 0.0005) {
-    state.camera.zoom += zoomDiff * Math.min(1, dt * 4.5);
-  }
-
   for (const st of state.stations) {
     if (st.pulse > 0) {
       st.pulse = Math.max(0, st.pulse - dt * 2.2);

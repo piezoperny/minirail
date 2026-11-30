@@ -971,6 +971,7 @@ export function generateWorld(state) {
 
   const rng = state.rng;
   state.canals = [];
+  state.watermarks = [];
   generateArchetypeTerrain(state);
   state.stations = [];
   state.stationById = new Map();
@@ -1323,12 +1324,21 @@ export function updateTargetCameraZoom(state) {
     state.camera.targetZoom = 1.0;
     return;
   }
-  let maxAbsX = 430;
-  let maxAbsY = 260;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
   for (const st of state.stations) {
-    maxAbsX = Math.max(maxAbsX, Math.abs(st.x) + 140);
-    maxAbsY = Math.max(maxAbsY, Math.abs(st.y) + 120);
+    if (st.x < minX) minX = st.x;
+    if (st.x > maxX) maxX = st.x;
+    if (st.y < minY) minY = st.y;
+    if (st.y > maxY) maxY = st.y;
   }
+  const targetX = (minX + maxX) * 0.5;
+  const targetY = (minY + maxY) * 0.5;
+  const halfW = Math.max(355, (maxX - minX) * 0.5 + 135);
+  const halfH = Math.max(220, (maxY - minY) * 0.5 + 115);
+
   if (state.device?.isMobile) {
     const baseFit = Math.max(
       0.45,
@@ -1339,19 +1349,19 @@ export function updateTargetCameraZoom(state) {
     );
     const availW = Math.max(220, state.viewport.width - 36);
     const availH = Math.max(240, state.viewport.height - (state.device.isPortrait ? 210 : 145));
-    const zoomX = availW / (maxAbsX * 2 * baseFit);
-    const zoomY = availH / (maxAbsY * 2 * baseFit);
-    state.camera.targetX = 0;
-    state.camera.targetY = state.device.isPortrait ? 24 : 12;
-    state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.15, zoomX, zoomY));
+    const zoomX = availW / (halfW * 2 * baseFit);
+    const zoomY = availH / (halfH * 2 * baseFit);
+    state.camera.targetX = targetX;
+    state.camera.targetY = targetY + (state.device.isPortrait ? 20 : 12);
+    state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.18, zoomX, zoomY));
     return;
   }
 
-  const zoomX = (CONFIG.BASE_VIEW_WIDTH * 0.46) / maxAbsX;
-  const zoomY = (CONFIG.BASE_VIEW_HEIGHT * 0.44) / maxAbsY;
-  state.camera.targetX = 0;
-  state.camera.targetY = 0;
-  state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.0, zoomX, zoomY));
+  const zoomX = (CONFIG.BASE_VIEW_WIDTH * 0.46) / halfW;
+  const zoomY = (CONFIG.BASE_VIEW_HEIGHT * 0.44) / halfH;
+  state.camera.targetX = targetX;
+  state.camera.targetY = targetY;
+  state.camera.targetZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(1.14, zoomX, zoomY));
 }
 
 function computeStationPassFillet(prevLeg, nextLeg) {

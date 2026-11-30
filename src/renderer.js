@@ -143,7 +143,7 @@ function drawHills(ctx, hills, pal) {
   ctx.restore();
 }
 
-function drawMountains(ctx, mountains, pal, isNight) {
+export function drawMountains(ctx, mountains, pal, isNight) {
   if (!mountains || mountains.length === 0) return;
   ctx.save();
   ctx.lineJoin = 'round';
@@ -154,8 +154,8 @@ function drawMountains(ctx, mountains, pal, isNight) {
     if (Array.isArray(m.outerPoly) && m.outerPoly.length >= 3) {
       ctx.fillStyle = pal.mountainOuter;
       fillPolygon(ctx, m.outerPoly);
-      ctx.strokeStyle = isNight ? 'rgba(148, 163, 184, 0.24)' : 'rgba(68, 64, 60, 0.28)';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = isNight ? 'rgba(148, 163, 184, 0.16)' : 'rgba(68, 64, 60, 0.20)';
+      ctx.lineWidth = 1.1;
       strokePolygon(ctx, m.outerPoly);
     }
 
@@ -163,8 +163,8 @@ function drawMountains(ctx, mountains, pal, isNight) {
     if (Array.isArray(m.innerPoly) && m.innerPoly.length >= 3) {
       ctx.fillStyle = pal.mountainInner;
       fillPolygon(ctx, m.innerPoly);
-      ctx.strokeStyle = isNight ? 'rgba(203, 213, 225, 0.14)' : 'rgba(68, 64, 60, 0.18)';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = isNight ? 'rgba(203, 213, 225, 0.11)' : 'rgba(68, 64, 60, 0.14)';
+      ctx.lineWidth = 0.9;
       strokePolygon(ctx, m.innerPoly);
     }
 
@@ -172,40 +172,25 @@ function drawMountains(ctx, mountains, pal, isNight) {
     if (Array.isArray(m.peakPoly) && m.peakPoly.length >= 3) {
       ctx.fillStyle = pal.mountainPeak;
       fillPolygon(ctx, m.peakPoly);
+      ctx.strokeStyle = isNight ? 'rgba(226, 232, 240, 0.10)' : 'rgba(68, 64, 60, 0.12)';
+      ctx.lineWidth = 0.8;
+      strokePolygon(ctx, m.peakPoly);
     }
 
-    // 4. Subtle facet shading along one flank of the ridgeline
-    if (Array.isArray(m.ridgeLine) && m.ridgeLine.length >= 2 && Array.isArray(m.innerPoly) && m.innerPoly.length >= 4) {
-      const rStart = m.ridgeLine[0];
-      const rMid = m.ridgeLine[Math.floor(m.ridgeLine.length / 2)];
-      const rEnd = m.ridgeLine[m.ridgeLine.length - 1];
-      ctx.save();
-      ctx.strokeStyle = isNight ? 'rgba(226, 232, 240, 0.14)' : 'rgba(68, 64, 60, 0.16)';
-      ctx.lineWidth = 1.0;
-      for (let i = 0; i < m.innerPoly.length; i += 3) {
-        const anchor = i < m.innerPoly.length * 0.33 ? rStart : i < m.innerPoly.length * 0.66 ? rMid : rEnd;
-        ctx.beginPath();
-        ctx.moveTo(anchor.x, anchor.y);
-        ctx.lineTo(m.innerPoly[i].x, m.innerPoly[i].y);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // 5. Crisp geometric ridgeline spine
+    // 4. Clean subtle summit ridgeline spine
     if (Array.isArray(m.ridgeLine) && m.ridgeLine.length >= 2) {
       ctx.strokeStyle = pal.mountainRidge;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 1.8;
       strokePolyline(ctx, m.ridgeLine);
 
-      // Summit diamond marker on central ridge peak
+      // Subtle summit diamond marker on central ridge peak
       const crest = m.ridgeLine[Math.floor(m.ridgeLine.length / 2)];
       ctx.fillStyle = pal.mountainRidge;
       ctx.beginPath();
-      ctx.moveTo(crest.x, crest.y - 3.6);
-      ctx.lineTo(crest.x + 3.6, crest.y);
-      ctx.lineTo(crest.x, crest.y + 3.6);
-      ctx.lineTo(crest.x - 3.6, crest.y);
+      ctx.moveTo(crest.x, crest.y - 2.8);
+      ctx.lineTo(crest.x + 2.8, crest.y);
+      ctx.lineTo(crest.x, crest.y + 2.8);
+      ctx.lineTo(crest.x - 2.8, crest.y);
       ctx.closePath();
       ctx.fill();
     }
@@ -250,7 +235,16 @@ export function drawCanals(ctx, canals, pal) {
 
   for (const canal of canals) {
     if (!canal) continue;
+    const width = canal.width || 6;
+
     if (Number.isFinite(canal.x) && Number.isFinite(canal.y) && Number.isFinite(canal.r)) {
+      ctx.save();
+      ctx.globalAlpha *= 0.22;
+      ctx.beginPath();
+      ctx.arc(canal.x, canal.y, canal.r + 1.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       ctx.beginPath();
       ctx.arc(canal.x, canal.y, canal.r, 0, Math.PI * 2);
       ctx.fill();
@@ -261,8 +255,16 @@ export function drawCanals(ctx, canals, pal) {
     if (!Array.isArray(pts) || pts.length === 0) continue;
 
     if (pts.length === 1) {
+      const r = (canal.width || 8) * 0.5;
+      ctx.save();
+      ctx.globalAlpha *= 0.22;
       ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, (canal.width || 8) * 0.5, 0, Math.PI * 2);
+      ctx.arc(pts[0].x, pts[0].y, r + 1.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, r, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
@@ -274,13 +276,50 @@ export function drawCanals(ctx, canals, pal) {
       (pts.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) < 1);
 
     if (isClosedLoop) {
+      ctx.save();
+      ctx.globalAlpha *= 0.22;
+      ctx.lineWidth = width + 2.5;
+      strokePolygon(ctx, pts);
+      ctx.restore();
+
       fillPolygon(ctx, pts);
-      ctx.lineWidth = Math.max(1.5, (canal.width || 6) * 0.35);
+      ctx.lineWidth = Math.max(1.5, width * 0.35);
       strokePolygon(ctx, pts);
     } else {
-      ctx.lineWidth = canal.width || 6;
+      ctx.save();
+      ctx.globalAlpha *= 0.22;
+      ctx.lineWidth = width + 2.5;
+      strokePolyline(ctx, pts);
+      ctx.restore();
+
+      ctx.lineWidth = width;
       strokePolyline(ctx, pts);
     }
+  }
+  ctx.restore();
+}
+
+export function drawWatermarks(ctx, watermarks, pal) {
+  if (!Array.isArray(watermarks) || watermarks.length === 0) return;
+  const watermarkColor = pal?.watermark || 'rgba(54, 78, 96, 0.16)';
+  ctx.save();
+  ctx.fillStyle = watermarkColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (const wm of watermarks) {
+    if (!wm || !wm.text || !Number.isFinite(wm.x) || !Number.isFinite(wm.y)) continue;
+    const size = wm.size || 9.5;
+    const angle = wm.angle || 0;
+    ctx.save();
+    ctx.translate(wm.x, wm.y);
+    if (angle) ctx.rotate(angle);
+    ctx.font = `700 ${size}px "Inter", "Helvetica Neue", Arial, sans-serif`;
+    if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = `${(size * 0.22).toFixed(1)}px`;
+    }
+    ctx.fillText(String(wm.text).toUpperCase(), 0, 0);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -569,20 +608,20 @@ function drawTBars(ctx, state, pal) {
   }
 }
 
-function drawOnboardingGuide(ctx, state, pal) {
+export function drawOnboardingGuide(ctx, state, pal) {
   if (state.onboarding?.freightLineBuilt || state.week !== 1) return;
   const ids = state.onboarding?.starterIds;
   if (!ids) return;
 
   const resSt = state.stationById.get(ids.resourceId);
   const facSt = state.stationById.get(ids.factoryId);
-  const citySt = state.stationById.get(ids.cityId);
-  if (!resSt || !facSt || !citySt) return;
+  const townSt = state.stationById.get(ids.townId);
+  if (!resSt || !facSt || !townSt) return;
 
   const water = { rivers: state.rivers, lakes: state.lakes, river: state.river };
   const ctxOpts = { stations: state.stations, mountains: state.mountains };
   const leg1 = buildOctilinearPoints(resSt.x, resSt.y, facSt.x, facSt.y, water, state.hills, ctxOpts);
-  const leg2 = buildOctilinearPoints(facSt.x, facSt.y, citySt.x, citySt.y, water, state.hills, ctxOpts);
+  const leg2 = buildOctilinearPoints(facSt.x, facSt.y, townSt.x, townSt.y, water, state.hills, ctxOpts);
   const combined = leg1.concat(leg2.slice(1));
   if (combined.length < 2) return;
 
@@ -927,8 +966,24 @@ function drawRoundedTriangle(ctx, x, y, r) {
   ctx.closePath();
 }
 
-function drawRimProgress(ctx, st, r, pal, isNight) {
+export function drawRimProgress(ctx, st, r, pal, isNight) {
   const rimR = r + (st.isInterchange ? 7.5 : 4.5);
+
+  // Calm steady amber rim ring when resource or factory stockpile is full
+  if (
+    (st.kind === 'resource' || st.kind === 'factory') &&
+    Array.isArray(st.queue) &&
+    st.capacity > 0 &&
+    st.queue.length >= st.capacity
+  ) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, rimR, 0, Math.PI * 2);
+    ctx.strokeStyle = isNight ? 'rgba(250, 204, 21, 0.42)' : 'rgba(217, 119, 6, 0.45)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Hamlet / Town segmented amber/gold goodsProgress arc
   if (st.kind === 'settlement' && typeof st.goodsTarget === 'number' && st.goodsTarget > 0) {
@@ -1832,6 +1887,7 @@ export function renderGame(ctx, state) {
   drawLakes(ctx, state.lakes, pal.river, false);
   drawRivers(ctx, rivers, pal.river, 0);
   drawCanals(ctx, state.canals, pal);
+  drawWatermarks(ctx, state.watermarks, pal);
 
   drawOnboardingGuide(ctx, state, pal);
   drawCorridors(ctx, state, pal);

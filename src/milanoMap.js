@@ -1,12 +1,12 @@
 import { CONFIG, mulberry32 } from './state.js';
 
 export const MILANO_BOUNDS = {
-  minX: -980,
-  maxX: 980,
-  minY: -550,
-  maxY: 480,
-  width: 1960,
-  height: 1030,
+  minX: -1000,
+  maxX: 1000,
+  minY: -620,
+  maxY: 540,
+  width: 2000,
+  height: 1160,
 };
 
 export const MILANO_MIN_STATION_SPACING = 135;
@@ -237,13 +237,158 @@ function fallbackCreateHill(id, x, y, rx, ry, angle, rng) {
   return { id, x, y, rx, ry, angle, rings: 3, ringsPoly };
 }
 
-function createIdroscaloLake(rng) {
+function expandPolygonOutward(pts, pad = 12) {
+  if (!Array.isArray(pts) || pts.length < 3) return pts ? pts.map((p) => ({ ...p })) : [];
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  const sign = area2 >= 0 ? 1 : -1;
+
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[(i - 1 + pts.length) % pts.length];
+    const curr = pts[i];
+    const next = pts[(i + 1) % pts.length];
+
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const len1 = Math.hypot(dx1, dy1) || 1;
+    const nx1 = (sign * dy1) / len1;
+    const ny1 = (-sign * dx1) / len1;
+
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len2 = Math.hypot(dx2, dy2) || 1;
+    const nx2 = (sign * dy2) / len2;
+    const ny2 = (-sign * dx2) / len2;
+
+    let mx = nx1 + nx2;
+    let my = ny1 + ny2;
+    const mLen = Math.hypot(mx, my);
+    if (mLen < 1e-4) {
+      mx = nx1;
+      my = ny1;
+    } else {
+      mx /= mLen;
+      my /= mLen;
+    }
+    const dot = Math.max(-0.5, Math.min(1, nx1 * nx2 + ny1 * ny2));
+    const miter = Math.min(1.65, 1 / Math.max(0.6, Math.sqrt((1 + dot) * 0.5)));
+
+    out.push({
+      x: curr.x + mx * pad * miter,
+      y: curr.y + my * pad * miter,
+    });
+  }
+  return out;
+}
+
+function closedCatmullRom(control, stepsPerSeg = 6) {
+  const n = control.length;
+  const points = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = control[(i - 1 + n) % n];
+    const p1 = control[i];
+    const p2 = control[(i + 1) % n];
+    const p3 = control[(i + 2) % n];
+    for (let s = 0; s < stepsPerSeg; s++) {
+      const t = s / stepsPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      points.push({ x, y });
+    }
+  }
+  return points;
+}
+
+function createLagoMaggiore(rng) {
   const id = 1;
-  const x = 435;
-  const y = 45;
-  const rx = 21;
-  const ry = 66;
-  const rot = -0.07;
+  const x = -805;
+  const y = -505;
+  const rx = 55;
+  const ry = 105;
+  const j = () => (rng() - 0.5) * 4;
+
+  // NW Prealpine basin tilted NNE -> SSW, tapering smoothly into the Ticino outlet at (-775, -415)
+  const control = [
+    { x: -770 + j(), y: -622 },
+    { x: -822 + j(), y: -618 },
+    { x: -852 + j(), y: -565 },
+    { x: -858 + j(), y: -512 },
+    { x: -835 + j(), y: -468 },
+    { x: -802 + j(), y: -432 },
+    { x: -775, y: -415 },
+    { x: -762 + j(), y: -446 },
+    { x: -754 + j(), y: -492 },
+    { x: -746 + j(), y: -548 },
+    { x: -748 + j(), y: -598 },
+  ];
+
+  const points = closedCatmullRom(control, 4);
+  const haloPoints = expandPolygonOutward(points, 13);
+
+  return { id, name: 'Lago Maggiore', x, y, rx, ry, points, haloPoints };
+}
+
+function createLagoDiComo(rng) {
+  const id = 2;
+  const x = 455;
+  const y = -512;
+  const rx = 100;
+  const ry = 98;
+  const j = () => (rng() - 0.5) * 3;
+
+  // NE inverted-Y southern Lario & Ramo di Lecco polygon spanning x in [355..555], y in [-610..-415]
+  const control = [
+    { x: 436 + j(), y: -610 },
+    { x: 430 + j(), y: -566 },
+    { x: 418 + j(), y: -526 },
+    { x: 386 + j(), y: -486 },
+    { x: 360 + j(), y: -446 },
+    { x: 356, y: -422 },
+    { x: 376 + j(), y: -416 },
+    { x: 406 + j(), y: -446 },
+    { x: 436 + j(), y: -476 },
+    { x: 456, y: -488 },
+    { x: 480 + j(), y: -472 },
+    { x: 506 + j(), y: -446 },
+    { x: 528, y: -418 },
+    { x: 548, y: -420 },
+    { x: 552, y: -438 },
+    { x: 534 + j(), y: -472 },
+    { x: 506 + j(), y: -512 },
+    { x: 484 + j(), y: -556 },
+    { x: 478 + j(), y: -610 },
+  ];
+
+  const points = closedCatmullRom(control, 3);
+  const haloPoints = expandPolygonOutward(points, 8);
+
+  return { id, name: 'Lago di Como', x, y, rx, ry, points, haloPoints };
+}
+
+function createIdroscaloLake(rng) {
+  const id = 3;
+  const x = 432;
+  const y = 55;
+  const rx = 18;
+  const ry = 54;
+  const rot = -0.16;
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
   const verts = 26;
@@ -261,8 +406,8 @@ function createIdroscaloLake(rng) {
       y: y + lx * sin + ly * cos,
     });
 
-    const hlx = Math.cos(theta) * (rx * lobe + 12);
-    const hly = Math.sin(theta) * (ry * lobe + 12);
+    const hlx = Math.cos(theta) * (rx * lobe + 11);
+    const hly = Math.sin(theta) * (ry * lobe + 11);
     haloPoints.push({
       x: x + hlx * cos - hly * sin,
       y: y + hlx * sin + hly * cos,
@@ -274,75 +419,83 @@ function createIdroscaloLake(rng) {
 
 function createMilanoRivers() {
   const ticinoControl = [
-    { x: -625, y: -820 },
-    { x: -635, y: -560 },
-    { x: -650, y: -300 },
-    { x: -640, y: -60 },
-    { x: -635, y: 145 },
-    { x: -660, y: 360 },
-    { x: -675, y: 600 },
-    { x: -685, y: 820 },
+    { x: -785, y: -430 },
+    { x: -725, y: -285 },
+    { x: -670, y: -140 },
+    { x: -605, y: 10 },
+    { x: -520, y: 175 },
+    { x: -405, y: 345 },
+    { x: -275, y: 535 },
+    { x: -165, y: 690 },
   ];
 
   const addaControl = [
-    { x: 605, y: -820 },
-    { x: 615, y: -550 },
-    { x: 620, y: -280 },
-    { x: 605, y: -60 },
-    { x: 600, y: 180 },
-    { x: 625, y: 420 },
-    { x: 640, y: 650 },
-    { x: 650, y: 820 },
-  ];
-
-  const lambroControl = [
-    { x: 225, y: -820 },
-    { x: 230, y: -550 },
-    { x: 230, y: -355 },
-    { x: 232, y: -260 },
-    { x: 272, y: -75 },
-    { x: 266, y: 55 },
-    { x: 242, y: 250 },
-    { x: 235, y: 520 },
-    { x: 230, y: 820 },
+    { x: 535, y: -425 },
+    { x: 575, y: -305 },
+    { x: 560, y: -175 },
+    { x: 595, y: -40 },
+    { x: 630, y: 110 },
+    { x: 615, y: 260 },
+    { x: 665, y: 425 },
+    { x: 725, y: 610 },
   ];
 
   return [
-    { name: 'Ticino', points: catmullRomSpline(ticinoControl, 14), halfWidth: 24 },
-    { name: 'Adda', points: catmullRomSpline(addaControl, 14), halfWidth: 23 },
-    { name: 'Lambro', points: catmullRomSpline(lambroControl, 14), halfWidth: 16 },
+    { name: 'Ticino', points: catmullRomSpline(ticinoControl, 14), halfWidth: 23 },
+    { name: 'Adda', points: catmullRomSpline(addaControl, 14), halfWidth: 22 },
   ];
 }
 
 function createMilanoCanals() {
   const naviglioGrandeControl = [
-    { x: -85, y: 130 },
-    { x: -205, y: 162 },
-    { x: -335, y: 196 },
-    { x: -460, y: 228 },
-    { x: -580, y: 260 },
+    { x: -605, y: 10 },
+    { x: -525, y: 95 },
+    { x: -410, y: 148 },
+    { x: -245, y: 142 },
+    { x: -78, y: 128 },
   ];
 
   const naviglioPaveseControl = [
-    { x: -85, y: 130 },
-    { x: -94, y: 235 },
-    { x: -106, y: 345 },
-    { x: -118, y: 455 },
-    { x: -130, y: 560 },
+    { x: -78, y: 128 },
+    { x: -94, y: 245 },
+    { x: -122, y: 375 },
+    { x: -168, y: 520 },
   ];
 
-  const darsenaControl = [
-    { x: -105, y: 125 },
-    { x: -95, y: 128 },
-    { x: -85, y: 130 },
-    { x: -72, y: 132 },
-    { x: -60, y: 135 },
+  const cerchiaControl = [
+    { x: -96, y: 42 },
+    { x: -102, y: 96 },
+    { x: -78, y: 128 },
+    { x: -12, y: 124 },
+    { x: 46, y: 86 },
+    { x: 58, y: 24 },
+  ];
+
+  const martesanaControl = [
+    { x: 562, y: -185 },
+    { x: 415, y: -172 },
+    { x: 255, y: -148 },
+    { x: 115, y: -108 },
+  ];
+
+  const lambroControl = [
+    { x: 215, y: -495 },
+    { x: 255, y: -355 },
+    { x: 278, y: -205 },
+    { x: 288, y: -55 },
+    { x: 296, y: 95 },
+    { x: 342, y: 265 },
+    { x: 415, y: 465 },
+    { x: 485, y: 620 },
   ];
 
   return [
     { name: 'Naviglio Grande', points: catmullRomSpline(naviglioGrandeControl, 10), width: 6.5 },
-    { name: 'Naviglio Pavese', points: catmullRomSpline(naviglioPaveseControl, 10), width: 5.5 },
-    { name: 'Darsena', points: catmullRomSpline(darsenaControl, 6), width: 14 },
+    { name: 'Naviglio Pavese', points: catmullRomSpline(naviglioPaveseControl, 10), width: 5.8 },
+    { name: 'Darsena', points: [{ x: -78, y: 128 }], width: 11.5 },
+    { name: 'Cerchia', points: catmullRomSpline(cerchiaControl, 8), width: 4.2 },
+    { name: 'Naviglio Martesana', points: catmullRomSpline(martesanaControl, 10), width: 5.8 },
+    { name: 'Lambro', points: catmullRomSpline(lambroControl, 12), width: 8.5 },
   ];
 }
 
@@ -442,7 +595,7 @@ function buildStarterSpecs() {
       color: '#E2231A',
       crestColor: '#E2231A',
       x: 55,
-      y: -85,
+      y: -60,
       wave: 0,
     },
     {
@@ -451,8 +604,8 @@ function buildStarterSpecs() {
       kind: 'settlement',
       subtype: 'hamlet',
       tier: 1,
-      x: -125,
-      y: -45,
+      x: -95,
+      y: -50,
       wave: 0,
     },
     {
@@ -460,8 +613,8 @@ function buildStarterSpecs() {
       name: 'Parco Nord Timber',
       kind: 'resource',
       subtype: 'forest',
-      x: -55,
-      y: -245,
+      x: -75,
+      y: -220,
       wave: 0,
     },
     {
@@ -469,8 +622,8 @@ function buildStarterSpecs() {
       name: 'Bicocca Pirelli',
       kind: 'factory',
       subtype: 'factory',
-      x: 155,
-      y: -210,
+      x: 95,
+      y: -195,
       wave: 0,
     },
   ];
@@ -480,59 +633,59 @@ function buildExpansionSchedule(rng) {
   // Wave 1 (5 stations): Duomo, Cadorna, Rogoredo, Sesto Steelworks, Linate (always 5th)
   const wave1Minor = shuffleInPlace(
     [
-      { name: 'Cadorna', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -165, y: 85, wave: 1 },
-      { name: 'Rogoredo', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 170, y: 230, wave: 1 },
-      { name: 'Sesto Steelworks', kind: 'factory', subtype: 'factory', x: 295, y: -260, wave: 1 },
+      { name: 'Cadorna', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -175, y: 72, wave: 1 },
+      { name: 'Rogoredo', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 165, y: 215, wave: 1 },
+      { name: 'Sesto Steelworks', kind: 'factory', subtype: 'factory', x: 215, y: -275, wave: 1 },
     ],
     rng
   );
   const wave1 = [
-    { name: 'Duomo', kind: 'venue', subtype: 'duomo', venueKind: 'duomo', x: -10, y: 45, wave: 1 },
+    { name: 'Duomo', kind: 'venue', subtype: 'duomo', venueKind: 'duomo', x: 0, y: 70, wave: 1 },
     ...wave1Minor,
-    { name: 'Linate', kind: 'airport', subtype: 'airport', airportCode: 'LIN', x: 365, y: 55, wave: 1 },
+    { name: 'Linate', kind: 'airport', subtype: 'airport', airportCode: 'LIN', x: 355, y: 55, wave: 1 },
   ];
 
   // Wave 2 (5 stations): San Siro, Bovisa, Monza, Lambrate, Ticino Timber
   const wave2Minor = shuffleInPlace(
     [
-      { name: 'Bovisa', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -245, y: -180, wave: 2 },
-      { name: 'Monza', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 160, y: -355, wave: 2 },
-      { name: 'Lambrate', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 215, y: -75, wave: 2 },
-      { name: 'Ticino Timber', kind: 'resource', subtype: 'forest', x: -520, y: 145, wave: 2 },
+      { name: 'Bovisa', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -240, y: -165, wave: 2 },
+      { name: 'Monza', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 145, y: -400, wave: 2 },
+      { name: 'Lambrate', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 205, y: -65, wave: 2 },
+      { name: 'Ticino Timber', kind: 'resource', subtype: 'forest', x: -455, y: 155, wave: 2 },
     ],
     rng
   );
   const wave2 = [
-    { name: 'San Siro', kind: 'venue', subtype: 'stadium', venueKind: 'stadium', x: -345, y: 25, wave: 2 },
+    { name: 'San Siro', kind: 'venue', subtype: 'stadium', venueKind: 'stadium', x: -335, y: 20, wave: 2 },
     ...wave2Minor,
   ];
 
   // Wave 3 (5 stations): Malpensa (always opens Wave 3), Fiera Milano, Rho Industrial, Alpine Quarry, Navigli
   const wave3Minor = shuffleInPlace(
     [
-      { name: 'Rho Industrial', kind: 'factory', subtype: 'factory', x: -490, y: -25, wave: 3 },
-      { name: 'Alpine Quarry', kind: 'resource', subtype: 'mine', x: 25, y: -515, wave: 3 },
-      { name: 'Navigli', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -155, y: 225, wave: 3 },
+      { name: 'Rho Industrial', kind: 'factory', subtype: 'factory', x: -485, y: -15, wave: 3 },
+      { name: 'Alpine Quarry', kind: 'resource', subtype: 'mine', x: -25, y: -530, wave: 3 },
+      { name: 'Navigli', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -140, y: 215, wave: 3 },
     ],
     rng
   );
   const wave3 = [
-    { name: 'Malpensa', kind: 'airport', subtype: 'airport', airportCode: 'MXP', x: -840, y: -185, wave: 3 },
-    { name: 'Fiera Milano', kind: 'venue', subtype: 'expo', venueKind: 'expo', x: -445, y: -170, wave: 3 },
+    { name: 'Malpensa', kind: 'airport', subtype: 'airport', airportCode: 'MXP', x: -835, y: -185, wave: 3 },
+    { name: 'Fiera Milano', kind: 'venue', subtype: 'expo', venueKind: 'expo', x: -420, y: -155, wave: 3 },
     ...wave3Minor,
   ];
 
   // Wave 4 (6 stations): Politecnico, Bergamo + Orio al Serio (BGY) together, Adda Quarry, Busto Arsizio, San Donato
   const wave4Minor = shuffleInPlace(
     [
-      { name: 'Adda Quarry', kind: 'resource', subtype: 'mine', x: 505, y: -280, wave: 4 },
-      { name: 'Busto Arsizio', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -525, y: -275, wave: 4 },
-      { name: 'San Donato', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 325, y: 275, wave: 4 },
+      { name: 'Adda Quarry', kind: 'resource', subtype: 'mine', x: 445, y: -285, wave: 4 },
+      { name: 'Busto Arsizio', kind: 'settlement', subtype: 'hamlet', tier: 1, x: -515, y: -295, wave: 4 },
+      { name: 'San Donato', kind: 'settlement', subtype: 'hamlet', tier: 1, x: 305, y: 265, wave: 4 },
     ],
     rng
   );
   const wave4 = [
-    { name: 'Politecnico', kind: 'venue', subtype: 'campus', venueKind: 'campus', x: 155, y: 75, wave: 4 },
+    { name: 'Politecnico', kind: 'venue', subtype: 'campus', venueKind: 'campus', x: 150, y: 75, wave: 4 },
     {
       name: 'Bergamo',
       kind: 'settlement',
@@ -542,11 +695,11 @@ function buildExpansionSchedule(rng) {
       cityCode: 'BG',
       color: '#2B6CB0',
       crestColor: '#2B6CB0',
-      x: 790,
-      y: -230,
+      x: 785,
+      y: -235,
       wave: 4,
     },
-    { name: 'Orio al Serio', kind: 'airport', subtype: 'airport', airportCode: 'BGY', x: 855, y: -75, wave: 4 },
+    { name: 'Orio al Serio', kind: 'airport', subtype: 'airport', airportCode: 'BGY', x: 850, y: -80, wave: 4 },
     ...wave4Minor,
   ];
 
@@ -574,6 +727,20 @@ function hydrateStationMetadata(st, spec, rng) {
   return st;
 }
 
+function createMilanoWatermarks() {
+  return [
+    { text: 'LAGO MAGGIORE', x: -805, y: -515, angle: -1.18, size: 9.5, kind: 'water' },
+    { text: 'LAGO DI COMO', x: 455, y: -535, angle: 0.0, size: 9.5, kind: 'water' },
+    { text: 'FIUME TICINO', x: -570, y: 235, angle: 0.92, size: 9.5, kind: 'water' },
+    { text: 'FIUME ADDA', x: 625, y: 175, angle: 1.48, size: 9.5, kind: 'water' },
+    { text: 'LAMBRO', x: 318, y: -125, angle: 1.46, size: 8.5, kind: 'water' },
+    { text: 'NAVIGLIO GRANDE', x: -325, y: 158, angle: -0.05, size: 8.5, kind: 'water' },
+    { text: 'MARTESANA', x: 355, y: -175, angle: -0.09, size: 8.5, kind: 'water' },
+    { text: 'IDROSCALO', x: 472, y: 55, angle: -1.41, size: 8.5, kind: 'water' },
+    { text: 'PREALPI LOMBARDE', x: 145, y: -565, angle: 0.0, size: 10.5, kind: 'terrain' },
+  ];
+}
+
 export function buildMilanoWorld(state, helpers = {}) {
   const createStation =
     typeof helpers.createStation === 'function' ? helpers.createStation : fallbackCreateStation;
@@ -596,24 +763,26 @@ export function buildMilanoWorld(state, helpers = {}) {
   state.mapArchetype = 'milano';
 
   const rivers = createMilanoRivers();
-  const lakes = [createIdroscaloLake(rng)];
+  const lakes = [createLagoMaggiore(rng), createLagoDiComo(rng), createIdroscaloLake(rng)];
   const canals = createMilanoCanals();
 
-  // Prealps West, Prealps East, and central Grigne Prealps ridge guarding northern passes & Alpine Quarry (25, -515)
+  // Northern Alpine rim (y <= -445), clear of Day-1 central viewport
   const mountains = [
-    createOrganicMountain(1, -260, -490, 175, 76, 0.08, rng),
-    createOrganicMountain(2, 310, -470, 175, 74, -0.08, rng),
-    createOrganicMountain(3, 25, -432, 150, 38, 0.0, rng),
+    createOrganicMountain(1, -545, -555, 185, 66, -0.06, rng),
+    createOrganicMountain(2, 145, -560, 175, 62, 0.05, rng),
+    createOrganicMountain(3, 735, -535, 170, 64, -0.08, rng),
+    createOrganicMountain(4, -25, -445, 95, 30, 0.04, rng),
   ];
-  mountains[0].name = 'Prealps West';
-  mountains[1].name = 'Prealps East';
-  mountains[2].name = 'Grigne Prealps';
+  mountains[0].name = 'Prealpi Varesine';
+  mountains[1].name = 'Triangolo Lariano';
+  mountains[2].name = 'Prealpi Orobie';
+  mountains[3].name = 'Monte Barro / Grigne Spur';
 
   const hills = [
-    createOrganicHill(1, 90, -320, 118, 72, -0.18, rng),
-    createOrganicHill(2, -290, -110, 96, 66, 0.28, rng),
+    createOrganicHill(1, 115, -335, 112, 58, -0.14, rng),
+    createOrganicHill(2, -285, -95, 78, 52, 0.22, rng),
   ];
-  hills[0].name = 'Brianza Foothills';
+  hills[0].name = 'Colli della Brianza';
   hills[1].name = 'Monte Stella';
 
   state.rivers = rivers;
@@ -622,6 +791,7 @@ export function buildMilanoWorld(state, helpers = {}) {
   state.canals = canals;
   state.mountains = mountains;
   state.hills = hills;
+  state.watermarks = createMilanoWatermarks();
 
   state.stations = [];
   state.stationById = new Map();
